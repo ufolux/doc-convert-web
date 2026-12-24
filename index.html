@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="在浏览器里合并、拆分 PDF，文件不会上传到任何服务器。" />
+    <title>PDF 合并与拆分 · 本地处理</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V9h5.5L13 3.5ZM8 13v2h8v-2H8Zm0 4v2h5v-2H8Z"/></svg>
+        <span>PDF 工具箱</span>
+      </div>
+      <p class="privacy">🔒 所有处理都在你的浏览器里完成，文件不会上传</p>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button role="tab" id="tab-merge" aria-selected="true" aria-controls="panel-merge">合并 PDF</button>
+      <button role="tab" id="tab-split" aria-selected="false" aria-controls="panel-split">拆分 PDF</button>
+    </nav>
+
+    <main>
+      <section id="panel-merge" role="tabpanel" aria-labelledby="tab-merge">
+        <label class="drop" id="merge-drop">
+          <input type="file" id="merge-input" accept="application/pdf,.pdf" multiple hidden />
+          <strong>拖入多个 PDF，或点击选择</strong>
+          <span>可以拖动卡片调整顺序</span>
+        </label>
+        <ol class="file-list" id="merge-list"></ol>
+        <div class="actions">
+          <span id="merge-summary" class="muted"></span>
+          <button class="ghost" id="merge-clear" disabled>清空</button>
+          <button class="primary" id="merge-run" disabled>合并并下载</button>
+        </div>
+      </section>
+
+      <section id="panel-split" role="tabpanel" aria-labelledby="tab-split" hidden>
+        <label class="drop" id="split-drop">
+          <input type="file" id="split-input" accept="application/pdf,.pdf" hidden />
+          <strong>拖入一个 PDF，或点击选择</strong>
+          <span>点击缩略图可以快速选页</span>
+        </label>
+        <div id="split-body" hidden>
+          <div class="split-file">
+            <span id="split-name"></span>
+            <button class="ghost" id="split-reset">换一个文件</button>
+          </div>
+          <fieldset class="modes">
+            <legend>拆分方式</legend>
+            <label><input type="radio" name="mode" value="ranges" checked /> 按页码范围</label>
+            <label><input type="radio" name="mode" value="each" /> 每页一个文件</label>
+            <label><input type="radio" name="mode" value="chunk" /> 每 N 页一个文件</label>
+          </fieldset>
+          <div class="mode-opts" data-mode="ranges">
+            <input type="text" id="split-ranges" placeholder="例如 1-3, 5, 8-" autocomplete="off" />
+            <label class="inline"><input type="checkbox" id="split-together" /> 选中的页合成一个文件</label>
+            <p class="muted small">逗号分隔，每段输出一个文件；“8-” 表示第 8 页到最后。</p>
+          </div>
+          <div class="mode-opts" data-mode="chunk" hidden>
+            每 <input type="number" id="split-chunk" min="1" value="2" /> 页一个文件
+          </div>
+          <p id="split-preview" class="preview"></p>
+          <div class="pages" id="split-pages"></div>
+          <div class="actions">
+            <button class="primary" id="split-run">拆分并下载</button>
+          </div>
+          <ul class="results" id="split-results"></ul>
+        </div>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    <footer>
+      纯前端实现 · 基于 pdf-lib 与 pdf.js
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
