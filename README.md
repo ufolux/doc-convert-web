@@ -73,7 +73,19 @@ npx vite-node scripts/smoke-real-pdfs.ts a.pdf b.pdf c.pdf
 
 也可以用命令行直接上传：`npx wrangler pages deploy dist`。
 
-**其他选择**：Netlify、Vercel 设置相同（构建命令 `npm run build`，输出目录 `dist`）。GitHub Pages 也可以，但私有仓库开启 Pages 需要付费的 GitHub 套餐。
+**GitHub Pages（子路径 `/doc-convert-web/`）**
+
+仓库里的 `.github/workflows/deploy-pages.yml` 会在每次推送到 `main` 时测试、构建并部署，站点地址是 `https://<用户名>.github.io/doc-convert-web/`。第一次需要手动开启一次：
+
+1. 打开仓库的 Settings → Pages
+2. Build and deployment 下的 Source 选 **GitHub Actions**
+3. 到 Actions 页重新运行“部署到 GitHub Pages”，或再推送一次
+
+构建时用环境变量 `BASE_PATH` 指定子路径（工作流里自动设为 `/仓库名/`），本地也可以这样试：`BASE_PATH=/doc-convert-web/ npm run build`。
+
+注意：私有仓库开启 Pages 需要付费的 GitHub 套餐（Pro 或以上），而且 Pages 站点本身是公开的，任何人都能访问。
+
+**其他选择**：Netlify、Vercel 设置相同（构建命令 `npm run build`，输出目录 `dist`）。
 
 ## 路线图
 
