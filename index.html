@@ -26,6 +26,7 @@
       <button role="tab" id="tab-img2pdf" aria-selected="false" aria-controls="panel-img2pdf" data-tool="img2pdf">图片转 PDF</button>
       <button role="tab" id="tab-word" aria-selected="false" aria-controls="panel-word" data-tool="word">Word 转 HTML</button>
       <button role="tab" id="tab-sheets" aria-selected="false" aria-controls="panel-sheets" data-tool="sheets">Excel ⇄ CSV</button>
+      <button role="tab" id="tab-office" aria-selected="false" aria-controls="panel-office" data-tool="office">Office 转 PDF</button>
     </nav>
 
     <main>
@@ -84,11 +85,12 @@
       <section id="panel-img2pdf" role="tabpanel" aria-labelledby="tab-img2pdf" hidden></section>
       <section id="panel-word" role="tabpanel" aria-labelledby="tab-word" hidden></section>
       <section id="panel-sheets" role="tabpanel" aria-labelledby="tab-sheets" hidden></section>
+      <section id="panel-office" role="tabpanel" aria-labelledby="tab-office" hidden></section>
     </main>
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     <footer>
-      纯前端实现 · 基于 pdf-lib、pdf.js、mammoth.js 与 read/write-excel-file
+      纯前端实现 · 基于 pdf-lib、pdf.js、mammoth.js、read/write-excel-file 与 LibreOffice
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>

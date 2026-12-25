@@ -4,14 +4,16 @@
   "description": "纯前端 PDF 合并与拆分工具，文件不离开浏览器",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/build-engine.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc"
+    "typecheck": "tsc",
+    "build:web": "tsc && vite build"
   },
   "author": "",
   "license": "UNLICENSED",
   "dependencies": {
+    "@matbee/libreoffice-converter": "^2.7.2",
     "jszip": "^3.10.2",
     "mammoth": "^1.13.1",
     "pdf-lib": "^1.17.1",

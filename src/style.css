@@ -106,3 +106,11 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding: 16px
 .sheet-preview tr:first-child td { background: var(--accent-soft); font-weight: 600; }
 .drop.busy { opacity: .6; pointer-events: none; }
 .drop.busy strong::after { content: ' · 处理中…'; }
+
+.notice { display: flex; flex-direction: column; gap: 4px; background: var(--accent-soft); border-radius: var(--radius); padding: 12px 16px; margin-bottom: 14px; font-size: 14px; }
+.progress-box { margin-top: 14px; }
+.progress > div.indeterminate { width: 30% !important; animation: slide 1.2s ease-in-out infinite; }
+@keyframes slide { from { margin-left: -30%; } to { margin-left: 100%; } }
+.results li.err { color: var(--danger); }
+.diag { margin-top: 28px; }
+.diag summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }

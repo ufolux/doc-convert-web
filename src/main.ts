@@ -18,6 +18,7 @@ const tools: Record<string, () => Promise<{ init: () => void }>> = {
   img2pdf: () => import('./tools/img2pdf'),
   word: () => import('./tools/word'),
   sheets: () => import('./tools/sheets'),
+  office: () => import('./tools/office'),
 };
 
 const started = new Map<string, Promise<void>>();
@@ -38,6 +39,10 @@ function start(tool: string): Promise<void> {
 }
 
 initTabs((tool) => void start(tool));
+
+if (new URLSearchParams(location.search).has('diag')) {
+  window.addEventListener('load', () => setTimeout(() => void import('./diag').then((m) => m.runDiag()), 300));
+}
 
 /** 测试用：等某个工具初始化完成。 */
 export const ready = (tool: string) => start(tool);
