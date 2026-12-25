@@ -5,8 +5,8 @@
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { mergePdfs, splitPdf } from '../src/lib/pdf';
-import { parseRanges } from '../src/lib/ranges';
+import { mergePdfs, splitPdf } from '../src/converters/pdf';
+import { parseRanges } from '../src/converters/ranges';
 
 async function pageTexts(bytes: Uint8Array): Promise<string[]> {
   const doc = await pdfjs.getDocument({ data: bytes.slice(), verbosity: 0 }).promise;

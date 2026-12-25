@@ -13,8 +13,11 @@
   "license": "UNLICENSED",
   "dependencies": {
     "jszip": "^3.10.2",
+    "mammoth": "^1.13.1",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "read-excel-file": "^9.3.32",
+    "write-excel-file": "^4.1.23"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",

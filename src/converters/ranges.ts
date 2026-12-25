@@ -1,3 +1,4 @@
+import { UserError } from './errors';
 /**
  * 解析页码范围字符串，返回分组后的页码（从 0 开始）。
  *
@@ -7,7 +8,7 @@
  *   "1-3 5"        → 空格和中文逗号、顿号、分号也算分隔符
  * 倒序范围 "5-3" 会按 5,4,3 输出。
  */
-export class RangeError extends Error {}
+export class RangeError extends UserError {}
 
 export function parseRanges(input: string, pageCount: number): number[][] {
   if (pageCount < 1) throw new RangeError('文档没有页面');

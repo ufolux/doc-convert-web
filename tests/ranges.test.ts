@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseRanges, chunkPages, describePages } from '../src/lib/ranges';
+import { parseRanges, chunkPages, describePages } from '../src/converters/ranges';
 
 describe('parseRanges', () => {
   it('解析单页、区间和开放区间', () => {

@@ -1,17 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
-import { mergePdfs, splitPdf, getPageCount } from '../src/lib/pdf';
+import { PDFDocument } from 'pdf-lib';
+import { makePdf } from './helpers';
+import { mergePdfs, splitPdf, getPageCount } from '../src/converters/pdf';
 
-/** 生成一个 n 页的 PDF，每页宽度不同、写着“tag-页码”，方便验证顺序。 */
-async function makePdf(tag: string, n: number, width = 300): Promise<Uint8Array> {
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.Helvetica);
-  for (let i = 0; i < n; i++) {
-    const page = doc.addPage([width + i, 400]);
-    page.drawText(`${tag}-${i + 1}`, { x: 20, y: 350, size: 24, font });
-  }
-  return doc.save();
-}
 
 async function widths(bytes: Uint8Array): Promise<number[]> {
   const doc = await PDFDocument.load(bytes);

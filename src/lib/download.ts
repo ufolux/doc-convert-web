@@ -1,5 +1,3 @@
-import JSZip from 'jszip';
-
 export function toBlob(bytes: Uint8Array, type = 'application/pdf'): Blob {
   return new Blob([bytes as Uint8Array<ArrayBuffer>], { type });
 }
@@ -15,7 +13,9 @@ export function saveBlob(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** JSZip 只在需要打包时才加载。 */
 export async function zipFiles(files: { name: string; bytes: Uint8Array }[]): Promise<Blob> {
+  const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
   for (const f of files) zip.file(f.name, f.bytes);
   return zip.generateAsync({ type: 'blob', compression: 'STORE' });

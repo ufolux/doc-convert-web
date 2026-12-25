@@ -1,12 +1,22 @@
-import * as pdfjs from 'pdfjs-dist';
-import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
 
-pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
+export type PdfjsDoc = PDFDocumentProxy;
 
-export type PdfjsDoc = Awaited<ReturnType<typeof pdfjs.getDocument>['promise']>;
+let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
+/** pdf.js 约 400 KB，等用户真的选了文件才加载。 */
+function loadPdfjs(): Promise<typeof import('pdfjs-dist')> {
+  pdfjsPromise ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(
+    ([pdfjs, worker]) => {
+      pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+      return pdfjs;
+    },
+  );
+  return pdfjsPromise;
+}
 
 /** pdf.js 会转移（detach）传入的 buffer，所以总是传一份拷贝。 */
-export function openDoc(bytes: ArrayBuffer | Uint8Array): Promise<PdfjsDoc> {
+export async function openDoc(bytes: ArrayBuffer | Uint8Array): Promise<PdfjsDoc> {
+  const pdfjs = await loadPdfjs();
   const copy = new Uint8Array(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).slice();
   return pdfjs.getDocument({ data: copy }).promise;
 }

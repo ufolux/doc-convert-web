@@ -3,26 +3,34 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="在浏览器里合并、拆分 PDF，文件不会上传到任何服务器。" />
-    <title>PDF 合并与拆分 · 本地处理</title>
+    <meta name="description" content="在浏览器里合并、拆分、整理 PDF，PDF 和图片互转，Word 转 HTML，Excel 和 CSV 互转。文件不会上传到任何服务器。" />
+    <title>文档工具箱 · 本地处理</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   </head>
   <body>
     <header class="top">
       <div class="brand">
         <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M6 2h8l6 6v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm7 1.5V9h5.5L13 3.5ZM8 13v2h8v-2H8Zm0 4v2h5v-2H8Z"/></svg>
-        <span>PDF 工具箱</span>
+        <span>文档工具箱</span>
       </div>
       <p class="privacy">🔒 所有处理都在你的浏览器里完成，文件不会上传</p>
     </header>
 
-    <nav class="tabs" role="tablist">
-      <button role="tab" id="tab-merge" aria-selected="true" aria-controls="panel-merge">合并 PDF</button>
-      <button role="tab" id="tab-split" aria-selected="false" aria-controls="panel-split">拆分 PDF</button>
+    <nav class="tabs" role="tablist" aria-label="工具">
+      <span class="tab-group">PDF</span>
+      <button role="tab" id="tab-merge" aria-selected="true" aria-controls="panel-merge" data-tool="merge">合并</button>
+      <button role="tab" id="tab-split" aria-selected="false" aria-controls="panel-split" data-tool="split">拆分</button>
+      <button role="tab" id="tab-organize" aria-selected="false" aria-controls="panel-organize" data-tool="organize">整理页面</button>
+      <button role="tab" id="tab-pdf2img" aria-selected="false" aria-controls="panel-pdf2img" data-tool="pdf2img">转图片</button>
+      <span class="tab-group">转换</span>
+      <button role="tab" id="tab-img2pdf" aria-selected="false" aria-controls="panel-img2pdf" data-tool="img2pdf">图片转 PDF</button>
+      <button role="tab" id="tab-word" aria-selected="false" aria-controls="panel-word" data-tool="word">Word 转 HTML</button>
+      <button role="tab" id="tab-sheets" aria-selected="false" aria-controls="panel-sheets" data-tool="sheets">Excel ⇄ CSV</button>
     </nav>
 
     <main>
       <section id="panel-merge" role="tabpanel" aria-labelledby="tab-merge">
+        <h1 class="tool-title">合并 PDF</h1>
         <label class="drop" id="merge-drop">
           <input type="file" id="merge-input" accept="application/pdf,.pdf" multiple hidden />
           <strong>拖入多个 PDF，或点击选择</strong>
@@ -37,6 +45,7 @@
       </section>
 
       <section id="panel-split" role="tabpanel" aria-labelledby="tab-split" hidden>
+        <h1 class="tool-title">拆分 PDF</h1>
         <label class="drop" id="split-drop">
           <input type="file" id="split-input" accept="application/pdf,.pdf" hidden />
           <strong>拖入一个 PDF，或点击选择</strong>
@@ -69,11 +78,17 @@
           <ul class="results" id="split-results"></ul>
         </div>
       </section>
+
+      <section id="panel-organize" role="tabpanel" aria-labelledby="tab-organize" hidden></section>
+      <section id="panel-pdf2img" role="tabpanel" aria-labelledby="tab-pdf2img" hidden></section>
+      <section id="panel-img2pdf" role="tabpanel" aria-labelledby="tab-img2pdf" hidden></section>
+      <section id="panel-word" role="tabpanel" aria-labelledby="tab-word" hidden></section>
+      <section id="panel-sheets" role="tabpanel" aria-labelledby="tab-sheets" hidden></section>
     </main>
 
     <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
     <footer>
-      纯前端实现 · 基于 pdf-lib 与 pdf.js
+      纯前端实现 · 基于 pdf-lib、pdf.js、mammoth.js 与 read/write-excel-file
     </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
