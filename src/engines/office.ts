@@ -9,6 +9,8 @@ type Converter = InstanceType<Lib['WorkerBrowserConverter']>;
 
 let current: { conv: Converter; fonts: Set<string>; version: string } | null = null;
 let starting: Promise<Converter> | null = null;
+/** 每次停掉引擎加一，正在启动的旧引擎据此知道自己已经作废 */
+let generation = 0;
 /** 引擎的进度回调在创建时就定了，这里换成可变的，启动和转换时各自显示自己的进度 */
 let progressHandler: (p: StartProgress) => void = () => {};
 
@@ -35,6 +37,7 @@ export async function getConverter(m: Manifest, fonts: string[], onProgress: (p:
   if (ready(m, fonts)) return current!.conv;
   if (starting) await starting.catch(() => {});
   if (ready(m, fonts)) return current!.conv;
+  const gen = generation;
   starting = (async () => {
     const all = new Set(fonts);
     if (current) {
@@ -53,14 +56,26 @@ export async function getConverter(m: Manifest, fonts: string[], onProgress: (p:
       onProgress: (p) => progressHandler({ percent: p.percent, message: p.message }),
     });
     await conv.initialize();
+    if (gen !== generation) {
+      void conv.destroy().catch(() => {});
+      throw new Error('engine reset during start');
+    }
     current = { conv, fonts: all, version: m.version };
     return conv;
   })();
+  const mine = starting;
   try {
-    return await starting;
+    return await mine;
   } finally {
-    starting = null;
+    if (starting === mine) starting = null;
   }
+}
+
+/** 停掉引擎，下次用时重新启动。 */
+export function resetEngine(): void {
+  generation++;
+  starting = null;
+  kill();
 }
 
 /** 立刻停掉引擎：库的 destroy 会先给 Worker 发消息，Worker 卡住时这条消息永远没有回音 */

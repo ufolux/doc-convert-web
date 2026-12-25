@@ -31,20 +31,22 @@
 
 ### Office 转 PDF 的加载方式
 
-| 文件 | 原始大小 | 实际下载（gzip） |
-| --- | --- | --- |
-| soffice.wasm | 147.4 MB | 49.7 MB |
-| soffice.data（LibreOffice 的资源文件） | 99.7 MB | 28.7 MB |
-| 简体中文字体 NotoSansSC | 8.3 MB | 7.2 MB |
-| 繁体中文字体 NotoSansTC | 5.7 MB | 4.9 MB |
-| 日文字体 NotoSansJP | 4.5 MB | 3.9 MB |
-| 韩文字体 NotoSansKR | 4.6 MB | 3.8 MB |
-| 泰文、孟加拉文、泰米尔文、泰卢固文、古吉拉特文、古木基文、卡纳达文、马拉雅拉姆文、僧伽罗文、高棉文、缅甸文、埃塞俄比亚文字体 | 每种 0.04–0.4 MB | 每种 19–160 KB |
-| soffice.js 等脚本 | 约 0.5 MB | 由托管方压缩 |
+| 文件 | 原始大小 | 实际下载（brotli） | 备用（gzip） |
+| --- | --- | --- | --- |
+| soffice.wasm | 147.4 MB | 33.0 MB | 49.7 MB |
+| soffice.data（LibreOffice 的资源文件） | 99.7 MB | 16.1 MB | 28.7 MB |
+| 简体中文字体 NotoSansSC | 8.3 MB | 6.0 MB | 7.2 MB |
+| 繁体中文字体 NotoSansTC | 5.7 MB | 4.2 MB | 4.9 MB |
+| 日文字体 NotoSansJP | 4.5 MB | 3.4 MB | 3.9 MB |
+| 韩文字体 NotoSansKR | 4.6 MB | 3.2 MB | 3.8 MB |
+| 泰文、孟加拉文、泰米尔文、泰卢固文、古吉拉特文、古木基文、卡纳达文、马拉雅拉姆文、僧伽罗文、高棉文、缅甸文、埃塞俄比亚文字体 | 每种 0.04–0.4 MB | 每种 17–107 KB | 每种 19–160 KB |
+| soffice.js 等脚本 | 约 0.5 MB | 由托管方压缩 | |
 
-- **构建时预压缩**：`scripts/build-engine.mjs` 把大文件压成 `.gz`，放在 `dist/engine/<版本>/`，并写出 `manifest.json`（各文件原始和压缩后的大小）。GitHub Pages 对 `.wasm`、`.data`、字体不一定会压缩，所以不依赖它。
-- **浏览器里解压**：`public/sw.js` 是自己的 Service Worker，引擎请求 `soffice.wasm` 时从 Cache Storage 取 `.gz`，用浏览器自带的 `DecompressionStream` 边读边解压。
-- **只下载一次**：下载时显示进度，下完存进 Cache Storage（按版本命名，升级后自动删旧版本）。页面上有“删除本机引擎缓存”按钮。
+- **构建时预压缩**：`scripts/build-engine.mjs` 把每个大文件压成 brotli（`.br`）和 gzip（`.gz`）两份，放在 `dist/engine/files/<名字>.<内容哈希>.br|gz`；小脚本、`manifest.json`（各文件的大小、内容哈希和压缩文件的 SHA-256）和 `coverage.json` 放在 `dist/engine/<版本>/`。GitHub Pages 对 `.wasm`、`.data`、字体不一定会压缩，所以不依赖它。brotli 用最高压缩率，构建要多花约 8 分钟。
+- **选压缩格式**：浏览器自带 brotli 解压（Safari 18.4+、Firefox 147+）就下 `.br`；Chrome、Edge 目前不带，加载一个约 100 KB 的 WebAssembly 解码器（[brotli-dec-wasm](https://www.npmjs.com/package/brotli-dec-wasm)，MIT/Apache-2.0），先解一小段已知数据自检。解码器加载失败或自检不过就下 `.gz`。
+- **浏览器里解压**：`public/sw.js` 是自己的 Service Worker，引擎请求 `soffice.wasm` 时按 `manifest.json` 从 Cache Storage 取对应的压缩文件，边读边解压。Service Worker 里的解码器由构建脚本另外打包成 `dist/brotli-dec.js` 和 `dist/brotli-dec.wasm`。
+- **出错回退**：下载的每个文件都校验 SHA-256。Service Worker 解不了 brotli 时会通知页面，页面立刻停下这次启动，删掉 `.br` 缓存，改下 `.gz` 重试，以后在这个浏览器里只用 gzip。
+- **只下载变了的文件**：所有引擎文件放在同一个缓存里，以带内容哈希的地址为键。网站升级后内容没变的文件地址不变，直接用缓存；用不到的旧文件自动删掉。旧版网站按版本分的缓存里的 `.gz`，内容和现在一样的（校验 SHA-256）会搬过来，不用重下。页面上有“删除本机引擎缓存”按钮。
 - **跨源隔离**：引擎是多线程 WASM，需要 `SharedArrayBuffer`，页面必须是 `crossOriginIsolated`。GitHub Pages 不能加响应头，所以同一个 Service Worker 给页面加上 COOP、COEP 和 CORP 头。它只在第一次使用 Office 转 PDF 时注册，注册后页面自动刷新一次。
 - **按文档下载字体**：引擎自带拉丁、希腊、西里尔、阿拉伯、希伯来、天城文（印地语）等字体。别的文字先读文档里的字（docx、pptx、xlsx、odt 是 zip，只看正文，不看字体名；rtf 读 `\u` 转义；旧版 doc、xls、ppt 读 OLE 容器里放正文的流），对照构建时生成的 `coverage.json`（引擎自带字体和每个额外字体各覆盖哪些字符），只下载能补上缺字的那几种。汉字按文档的语言标注、假名、韩文字母和繁体字形选简体、繁体、日文或韩文字体，同一时间只装一种中日韩字体，避免汉字用错写法。字体都是 Noto（SIL OFL 1.1，许可证在 `engine/fonts/`）。
 - **防卡死**：引擎偶尔会在线程里卡住。构建时把引擎的线程池从 4 个加到 8 个，转换时每个文件有超时，超时就重启引擎重试一次。
@@ -131,7 +133,7 @@ npx vite-node scripts/smoke-real-pdfs.ts a.pdf b.pdf c.pdf
 
 ## 路线图
 
-- **已完成**：PDF 合并、拆分、整理页面、转图片；图片转 PDF；Word 转 HTML；Excel 与 CSV 互转；GitHub Pages 自动部署；Office 转 PDF（LibreOffice WASM，预压缩、缓存、跨源隔离）
+- **已完成**：PDF 合并、拆分、整理页面、转图片；图片转 PDF；Word 转 HTML；Excel 与 CSV 互转；GitHub Pages 自动部署；Office 转 PDF（LibreOffice WASM，brotli 预压缩、按内容缓存、跨源隔离）
 - **下一步候选**：Markdown 转 Word（docx）、JSON 或表格转 PPT（PptxGenJS）、PDF 加水印和页码、PDF 压缩
-- **缩小引擎**：按 Writer、Calc、Impress 单独编译，或换 Brotli 压缩（比 gzip 再小约 20%，但浏览器没有自带解压，需要额外的解压库）；中文字体按常用字拆分
+- **缩小引擎**：把 soffice.data 里自带的字体移出来按需下载（压缩后约 18 MB，但会改变部分文档用到的后备字体，要先多测文档）；按 Writer、Calc、Impress 单独编译（要从源码编译 LibreOffice）；中文字体按常用字拆分
 - **更多字体**：宋体（衬线）、日文、韩文字体按需下载
