@@ -2,10 +2,11 @@ import { $, toast, wireDrop, errMsg } from '../ui';
 import { saveBlob, formatSize } from '../lib/download';
 import { UserError } from '../converters/errors';
 import {
-  loadManifest, supportsEngine, ensureIsolation, cachedFiles, downloadFiles, clearEngineCache, fontFiles,
-  CORE_FILES, type Manifest,
+  loadManifest, supportsEngine, ensureIsolation, cachedFiles, cachedFormats, downloadFiles, downloadSize, clearEngineCache,
+  fontFiles, dropBrotli, updateWorker, watchBrotliFailure, CORE_FILES, type Manifest,
 } from '../engines/EngineManager';
-import { getConverter, convertToPdf, OFFICE_EXT } from '../engines/office';
+import { preferredFormat } from '../engines/compression';
+import { getConverter, convertToPdf, resetEngine, OFFICE_EXT } from '../engines/office';
 import { loadCoverage, pickFonts, readDocText, type Coverage } from '../engines/fonts';
 import { t, num, locale, type MessageKey } from '../i18n';
 
@@ -80,13 +81,15 @@ export function init(): void {
       engineText.textContent = errMsg(e);
       return;
     }
-    const have = await cachedFiles(manifest);
-    const coreGz = CORE_FILES.reduce((s, n) => s + manifest!.files[n].gz, 0);
-    const coreRaw = CORE_FILES.reduce((s, n) => s + manifest!.files[n].raw, 0);
-    const fontSizes = fontFiles(manifest).map((n) => manifest!.files[n].gz);
+    const m = manifest;
+    const have = await cachedFormats(m);
+    const format = await preferredFormat();
+    const coreGz = CORE_FILES.reduce((s, n) => s + downloadSize(m, n, format), 0);
+    const coreRaw = CORE_FILES.reduce((s, n) => s + m.files[n].raw, 0);
+    const fontSizes = fontFiles(m).map((n) => downloadSize(m, n, format));
     const coreReady = CORE_FILES.every((n) => have.has(n));
     if (coreReady) {
-      const size = mb([...have].reduce((s, n) => s + manifest!.files[n].gz, 0));
+      const size = mb([...have].reduce((s, [n, f]) => s + downloadSize(m, n, f), 0));
       const fonts = fontFiles(manifest).filter((n) => have.has(n));
       engineText.textContent = fonts.length && coverage
         ? t('office.cachedFonts', { scripts: scriptNames(fonts), size })
@@ -121,23 +124,42 @@ export function init(): void {
       const inputs = await Promise.all(docs.map(async (f) => ({ file: f, bytes: await f.arrayBuffer() })));
       const perFile = await neededFonts(m, inputs.map((i) => i.bytes));
       const fonts = [...new Set(perFile.flat())];
-      const have = await cachedFiles(m);
-      const coreMissing = CORE_FILES.some((n) => !have.has(n));
-      const fontsMissing = fonts.filter((n) => !have.has(n));
-      const start = performance.now();
-      await downloadFiles(m, [...CORE_FILES, ...fonts], (p) => {
-        const secs = (performance.now() - start) / 1000;
-        const speed = secs > 1 ? t('office.speed', { rate: mb(p.loaded / secs) }) : '';
-        const sizes = { done: mb(p.loaded), total: mb(p.total), speed };
-        setProgress(
-          p.loaded / p.total,
-          coreMissing || !fontsMissing.length
-            ? t('office.downloading', sizes)
-            : t('office.downloadingFonts', { ...sizes, scripts: scriptNames(fontsMissing) }),
-        );
-      });
-      setProgress(null, t('office.starting'));
-      await getConverter(m, perFile[0], (p) => setProgress(p.percent / 100, t('office.startingStep', { step: stepName(p.message) })));
+      await updateWorker();
+      const prepare = async () => {
+        const have = await cachedFiles(m);
+        const coreMissing = CORE_FILES.some((n) => !have.has(n));
+        const fontsMissing = fonts.filter((n) => !have.has(n));
+        const start = performance.now();
+        await downloadFiles(m, [...CORE_FILES, ...fonts], (p) => {
+          const secs = (performance.now() - start) / 1000;
+          const speed = secs > 1 ? t('office.speed', { rate: mb(p.loaded / secs) }) : '';
+          const sizes = { done: mb(p.loaded), total: mb(p.total), speed };
+          setProgress(
+            p.loaded / p.total,
+            coreMissing || !fontsMissing.length
+              ? t('office.downloading', sizes)
+              : t('office.downloadingFonts', { ...sizes, scripts: scriptNames(fontsMissing) }),
+          );
+        });
+        setProgress(null, t('office.starting'));
+        await getConverter(m, perFile[0], (p) => setProgress(p.percent / 100, t('office.startingStep', { step: stepName(p.message) })));
+      };
+      const watch = watchBrotliFailure();
+      try {
+        const run = prepare();
+        run.catch(() => {});
+        await Promise.race([run, watch.failed]);
+      } catch (e) {
+        // 引擎用 brotli 文件启动失败时（解码器出问题），改用 gzip 版重下一次再试；网络等问题照常报错
+        const usedBrotli = [...(await cachedFormats(m)).values()].includes('br');
+        if (e instanceof UserError || !usedBrotli) throw e;
+        console.warn('engine failed with brotli files, retrying with gzip', e);
+        resetEngine();
+        await dropBrotli(m);
+        await prepare();
+      } finally {
+        watch.stop();
+      }
       await refreshStatus();
       for (const [k, { file, bytes }] of inputs.entries()) {
         const label = t('office.converting', { name: file.name, i: k + 1, n: inputs.length });
