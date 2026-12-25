@@ -1,6 +1,7 @@
 import { openDoc, renderThumb, closeDoc } from '../lib/render';
 import { saveBlob, toBlob, baseName, formatSize } from '../lib/download';
-import { $, toast, isPdf, wireDrop, withBusy, moveById, makeSortable, iconButton } from '../ui';
+import { $, toast, isPdf, wireDrop, withBusy, moveById, makeSortable, moveButtons } from '../ui';
+import { t } from '../i18n';
 import { runInWorker } from '../workers/client';
 
 export function init(): void {
@@ -24,7 +25,7 @@ export function init(): void {
 
   async function addMergeFiles(files: File[]): Promise<void> {
     const pdfs = files.filter(isPdf);
-    if (pdfs.length < files.length) toast('已忽略不是 PDF 的文件', true);
+    if (pdfs.length < files.length) toast(t('common.skippedNonPdf'), true);
     for (const file of pdfs) {
       const item: MergeItem = { id: nextId++, file, bytes: await file.arrayBuffer() };
       mergeItems.push(item);
@@ -38,7 +39,7 @@ export function init(): void {
         })
         .catch((e: unknown) => {
           const name = e instanceof Error ? e.name : '';
-          item.error = name === 'PasswordException' ? '设置了密码，无法处理' : '无法读取这个 PDF';
+          item.error = t(name === 'PasswordException' ? 'merge.locked' : 'merge.unreadable');
         })
         .finally(renderMerge);
     }
@@ -72,17 +73,21 @@ export function init(): void {
 
         const meta = document.createElement('div');
         meta.className = item.error ? 'err' : 'meta';
-        meta.textContent = item.error ?? `${item.pages ?? '?'} 页 · ${formatSize(item.file.size)}`;
+        meta.textContent = item.error ?? `${item.pages === undefined ? '…' : t('common.pages', { n: item.pages })} · ${formatSize(item.file.size)}`;
 
         const tools = document.createElement('div');
         tools.className = 'card-tools';
         tools.append(
-          iconButton('←', '前移', () => moveItem(item.id, idx - 1), idx === 0),
-          iconButton('→', '后移', () => moveItem(item.id, idx + 2), idx === mergeItems.length - 1),
-          iconButton('✕', '移除', () => {
-            mergeItems = mergeItems.filter((i) => i.id !== item.id);
-            renderMerge();
-          }, false, 'remove'),
+          ...moveButtons(
+            () => moveItem(item.id, idx - 1),
+            () => moveItem(item.id, idx + 2),
+            () => {
+              mergeItems = mergeItems.filter((i) => i.id !== item.id);
+              renderMerge();
+            },
+            idx === 0,
+            idx === mergeItems.length - 1,
+          ),
         );
 
         li.append(order, thumb, name, meta, tools);
@@ -94,10 +99,10 @@ export function init(): void {
     const valid = mergeItems.filter((i) => !i.error);
     const total = valid.reduce((s, i) => s + (i.pages ?? 0), 0);
     $('merge-summary').textContent = mergeItems.length
-      ? `${mergeItems.length} 个文件，共 ${total} 页`
+      ? t('merge.summary', { files: mergeItems.length, pages: t('common.pages', { n: total }) })
       : '';
     mergeRun.disabled = valid.length < 2;
-    mergeRun.title = valid.length < 2 ? '至少需要两个可用的 PDF' : '';
+    mergeRun.title = valid.length < 2 ? t('merge.needTwo') : '';
     mergeClear.disabled = mergeItems.length === 0;
   }
 
@@ -109,12 +114,12 @@ export function init(): void {
   });
 
   mergeRun.addEventListener('click', () =>
-    withBusy(mergeRun, '正在合并…', async () => {
+    withBusy(mergeRun, t('merge.busy'), async () => {
       const usable = mergeItems.filter((i) => !i.error);
       const out = await runInWorker('merge', [usable.map((i) => ({ name: i.file.name, bytes: i.bytes }))]);
-      const name = `${baseName(usable[0].file.name)}_合并.pdf`;
+      const name = t('merge.fileName', { base: baseName(usable[0].file.name) });
       saveBlob(toBlob(out), name);
-      toast(`已合并 ${usable.length} 个文件，生成 ${name}`);
+      toast(t('merge.done', { n: usable.length, name }));
     }),
   );
 

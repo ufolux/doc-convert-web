@@ -13,11 +13,11 @@ describe('parseRanges', () => {
     expect(parseRanges('3-1', 3)).toEqual([[2, 1, 0]]);
   });
   it('越界或无法识别时报错', () => {
-    expect(() => parseRanges('0', 3)).toThrow(/超出范围/);
-    expect(() => parseRanges('4', 3)).toThrow(/超出范围/);
-    expect(() => parseRanges('a-b', 3)).toThrow(/无法识别/);
-    expect(() => parseRanges('-', 3)).toThrow(/无法识别/);
-    expect(() => parseRanges('  ', 3)).toThrow(/请输入/);
+    expect(() => parseRanges('0', 3)).toThrow(/err.pageOutOfRange/);
+    expect(() => parseRanges('4', 3)).toThrow(/err.pageOutOfRange/);
+    expect(() => parseRanges('a-b', 3)).toThrow(/err.rangeInvalid/);
+    expect(() => parseRanges('-', 3)).toThrow(/err.rangeInvalid/);
+    expect(() => parseRanges('  ', 3)).toThrow(/err.rangesEmpty/);
   });
 });
 

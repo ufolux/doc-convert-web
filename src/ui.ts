@@ -1,4 +1,5 @@
 import { UserError } from './converters/errors';
+import { t, type MessageKey } from './i18n';
 
 export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -13,9 +14,9 @@ export function toast(msg: string, error = false): void {
 }
 
 export function errMsg(e: unknown): string {
-  if (e instanceof UserError) return e.message;
+  if (e instanceof UserError) return t(e.key, e.params);
   console.error(e);
-  return '处理失败：' + (e instanceof Error ? e.message : String(e));
+  return t('common.failed', { msg: e instanceof Error ? e.message : String(e) });
 }
 
 export function isPdf(f: File): boolean {
@@ -95,7 +96,9 @@ export function makeSortable(
     if (state.dragId === null || state.dragId === id) return;
     e.preventDefault();
     const r = li.getBoundingClientRect();
-    const after = e.clientX > r.left + r.width / 2;
+    // 从右往左的语言里，卡片的“后面”在左边
+    const rtl = getComputedStyle(li).direction === 'rtl';
+    const after = rtl ? e.clientX < r.left + r.width / 2 : e.clientX > r.left + r.width / 2;
     li.classList.toggle('drop-after', after);
     li.classList.toggle('drop-before', !after);
   });
@@ -118,4 +121,13 @@ export function iconButton(text: string, title: string, onClick: () => void, dis
   if (cls) b.className = cls;
   b.addEventListener('click', onClick);
   return b;
+}
+
+/** 卡片上的“前移/后移/移除”三个按钮。箭头在从右往左的语言里由 CSS 镜像。 */
+export function moveButtons(onEarlier: () => void, onLater: () => void, onRemove: () => void, first: boolean, last: boolean, removeKey: MessageKey = 'common.remove'): HTMLButtonElement[] {
+  return [
+    iconButton('←', t('common.moveEarlier'), onEarlier, first, 'flip'),
+    iconButton('→', t('common.moveLater'), onLater, last, 'flip'),
+    iconButton('✕', t(removeKey), onRemove, false, 'remove'),
+  ];
 }

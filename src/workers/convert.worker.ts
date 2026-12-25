@@ -25,7 +25,7 @@ self.onmessage = async (e: MessageEvent<Request>) => {
       id,
       ok: false,
       message: err instanceof Error ? err.message : String(err),
-      user: err instanceof UserError,
+      ...(err instanceof UserError ? { key: err.key, params: err.params } : {}),
     };
     self.postMessage(res);
   }

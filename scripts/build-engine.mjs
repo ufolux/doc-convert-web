@@ -1,9 +1,11 @@
 /**
- * 把 LibreOffice WebAssembly 引擎和中文字体放进 dist/engine/<版本>/。
+ * 把 LibreOffice WebAssembly 引擎和各种文字的字体放进 dist/engine/<版本>/。
  *
- * GitHub Pages 不会对 .wasm、.data 和字体做 gzip 压缩，所以这几个大文件在构建时预先压缩成 .gz，
- * 浏览器下载 .gz 后由 Service Worker 用原生 DecompressionStream 解压。小的 JS 文件原样放置，
- * 由 GitHub Pages 自己 gzip。
+ * 大文件在构建时预先压缩成 .gz（不依赖托管方是否压缩），浏览器下载 .gz 后用原生 DecompressionStream 解压。
+ * 小的 JS 文件原样放置，由托管方自己 gzip。
+ *
+ * 另外写出 coverage.json：引擎自带字体合起来覆盖哪些字符，以及每个额外字体覆盖哪些字符（基本多文种平面的位图）。
+ * 浏览器据此判断一份文档缺哪种文字的字体，只下载需要的那一个。
  */
 import { createReadStream, createWriteStream, mkdirSync, copyFileSync, statSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { createGzip, constants } from 'node:zlib';
@@ -12,15 +14,38 @@ import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
+import { bmpCoverage, orBits, countBits } from './font-coverage.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const pkgDir = dirname(require.resolve('@matbee/libreoffice-converter/package.json'));
 const pkg = JSON.parse(readFileSync(join(pkgDir, 'package.json'), 'utf8'));
-const fontFile = join(root, 'engine/fonts/NotoSansSC-Regular.otf');
+
+// 额外字体，按优先顺序排列：一个字符多个字体都有时，用排在前面的那个。
+// 中日韩字体放在最后，因为它们最大；文档里有假名时优先日文字体、有韩文时优先韩文字体，由浏览器端决定。
+const FONTS = [
+  ['NotoSansThai-Regular.ttf', 'th'],
+  ['NotoSansDevanagari-Regular.ttf', 'hi'],
+  ['NotoSansBengali-Regular.ttf', 'bn'],
+  ['NotoSansTamil-Regular.ttf', 'ta'],
+  ['NotoSansTelugu-Regular.ttf', 'te'],
+  ['NotoSansGujarati-Regular.ttf', 'gu'],
+  ['NotoSansGurmukhi-Regular.ttf', 'pa'],
+  ['NotoSansKannada-Regular.ttf', 'kn'],
+  ['NotoSansMalayalam-Regular.ttf', 'ml'],
+  ['NotoSansSinhala-Regular.ttf', 'si'],
+  ['NotoSansKhmer-Regular.ttf', 'km'],
+  ['NotoSansMyanmar-Regular.ttf', 'my'],
+  ['NotoSansEthiopic-Regular.ttf', 'am'],
+  ['NotoSansSC-Regular.otf', 'zh-Hans'],
+  ['NotoSansTC-Regular.otf', 'zh-Hant'],
+  ['NotoSansJP-Regular.otf', 'ja'],
+  ['NotoSansKR-Regular.otf', 'ko'],
+];
+const fontPath = (f) => join(root, 'engine/fonts', f);
 
 // 版本号由引擎版本和字体内容决定，换版本时浏览器会重新下载，旧缓存会被清掉
-const fontHash = createHash('sha256').update(readFileSync(fontFile)).digest('hex').slice(0, 8);
+const fontHash = FONTS.reduce((h, [f]) => h.update(readFileSync(fontPath(f))), createHash('sha256')).digest('hex').slice(0, 8);
 const version = `lo-${pkg.version}-${fontHash}`;
 const out = join(root, 'dist/engine', version);
 rmSync(join(root, 'dist/engine'), { recursive: true, force: true });
@@ -45,7 +70,7 @@ for (const [from, to] of plain) copyFileSync(join(pkgDir, from), join(out, to));
 const big = [
   [join(pkgDir, 'wasm/soffice.wasm'), 'soffice.wasm'],
   [join(pkgDir, 'wasm/soffice.data'), 'soffice.data'],
-  [fontFile, 'NotoSansSC-Regular.otf'],
+  ...FONTS.map(([f]) => [fontPath(f), f]),
 ];
 const files = {};
 for (const [from, name] of big) {
@@ -56,6 +81,27 @@ for (const [from, name] of big) {
 }
 
 const manifest = { version, engine: `@matbee/libreoffice-converter@${pkg.version}`, files };
+
+// 引擎自带的字体在 soffice.data 里，soffice.js 记录了每个文件的位置
+{
+  const js = readFileSync(join(pkgDir, 'wasm/soffice.js'), 'utf8');
+  const data = readFileSync(join(pkgDir, 'wasm/soffice.data'));
+  const bundled = new Uint8Array(8192);
+  const re = /\{filename:"\/instdir\/share\/fonts\/truetype\/[^"]+\.(?:ttf|otf)",start:(\d+),end:(\d+)\}/g;
+  let n = 0;
+  for (const m of js.matchAll(re)) {
+    orBits(bundled, bmpCoverage(data.subarray(+m[1], +m[2])));
+    n++;
+  }
+  if (n < 10) throw new Error(`只在 soffice.data 里找到 ${n} 个字体，引擎格式可能变了`);
+  const b64 = (bits) => Buffer.from(bits).toString('base64');
+  const coverage = {
+    bundled: b64(bundled),
+    fonts: FONTS.map(([file, lang]) => ({ file, lang, bits: b64(bmpCoverage(readFileSync(fontPath(file)))) })),
+  };
+  writeFileSync(join(out, 'coverage.json'), JSON.stringify(coverage));
+  console.log(`coverage: ${n} bundled fonts, ${countBits(bundled)} chars`);
+}
 writeFileSync(join(out, 'manifest.json'), JSON.stringify(manifest, null, 2));
 // 网站只需要知道当前版本在哪里
 writeFileSync(join(root, 'dist/engine/current.json'), JSON.stringify({ version }));

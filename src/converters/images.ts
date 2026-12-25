@@ -33,7 +33,7 @@ export interface Layout {
  * - 其他：图片等比缩放放进页面可用区域并居中，不放大小图
  */
 export function layoutImage(imgW: number, imgH: number, opts: LayoutOptions): Layout {
-  if (imgW <= 0 || imgH <= 0) throw new UserError('图片尺寸无效');
+  if (imgW <= 0 || imgH <= 0) throw new UserError('err.imageSize');
   const m = Math.max(0, opts.margin);
   if (opts.pageSize === 'fit') {
     const w = (imgW * 72) / 96;
@@ -45,7 +45,7 @@ export function layoutImage(imgW: number, imgH: number, opts: LayoutOptions): La
   if (landscape) [pw, ph] = [ph, pw];
   const aw = pw - 2 * m;
   const ah = ph - 2 * m;
-  if (aw <= 0 || ah <= 0) throw new UserError('页边距太大');
+  if (aw <= 0 || ah <= 0) throw new UserError('err.marginTooLarge');
   const nat = { w: (imgW * 72) / 96, h: (imgH * 72) / 96 };
   const scale = Math.min(aw / nat.w, ah / nat.h, 1);
   const width = nat.w * scale;
@@ -63,14 +63,14 @@ export interface ImageInput {
 }
 
 export async function imagesToPdf(images: ImageInput[], opts: LayoutOptions): Promise<Uint8Array> {
-  if (images.length === 0) throw new UserError('请至少添加一张图片');
+  if (images.length === 0) throw new UserError('err.noImages');
   const doc = await PDFDocument.create();
   for (const img of images) {
     let embedded;
     try {
       embedded = img.kind === 'jpeg' ? await doc.embedJpg(img.bytes) : await doc.embedPng(img.bytes);
     } catch {
-      throw new UserError(`“${img.name}”无法读取，可能已损坏`);
+      throw new UserError('err.imageBroken', { name: img.name });
     }
     const l = layoutImage(img.width, img.height, opts);
     const page = doc.addPage([l.pageWidth, l.pageHeight]);

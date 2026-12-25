@@ -1,13 +1,13 @@
 /**
  * LibreOffice WebAssembly 转换器的封装。引擎在它自己的 Web Worker 里运行（库自带），
- * 这里负责按需加载库、装上中文字体、需要时重新初始化。
+ * 这里负责按需加载库、装上文档需要的字体、需要时重新初始化。
  */
-import { engineBase, readCachedFile, FONT_FILE, type Manifest } from './EngineManager';
+import { engineBase, readCachedFile, type Manifest } from './EngineManager';
 
 type Lib = typeof import('@matbee/libreoffice-converter/browser');
 type Converter = InstanceType<Lib['WorkerBrowserConverter']>;
 
-let current: { conv: Converter; withCjk: boolean; version: string } | null = null;
+let current: { conv: Converter; fonts: Set<string>; version: string } | null = null;
 let starting: Promise<Converter> | null = null;
 /** 引擎的进度回调在创建时就定了，这里换成可变的，启动和转换时各自显示自己的进度 */
 let progressHandler: (p: StartProgress) => void = () => {};
@@ -17,28 +17,43 @@ export interface StartProgress {
   message: string;
 }
 
-export async function getConverter(m: Manifest, withCjk: boolean, onProgress: (p: StartProgress) => void): Promise<Converter> {
+/**
+ * 中日韩字体共用汉字，引擎里同时装着两种时，汉字可能用错写法（比如日文文档用了韩文字形），
+ * 所以中日韩字体只装当前文档要的那种；其他文字的字体互不冲突，装上了就一直留着。
+ */
+const CJK_FONT = /NotoSans(SC|TC|JP|KR)-/;
+
+const ready = (m: Manifest, fonts: string[]) =>
+  !!current &&
+  current.version === m.version &&
+  fonts.every((f) => current!.fonts.has(f)) &&
+  [...current.fonts].every((f) => !CJK_FONT.test(f) || fonts.includes(f));
+
+/** 拿到装好了这些字体的引擎。已经在运行的引擎缺字体时，带上原有的和新的字体重新启动。 */
+export async function getConverter(m: Manifest, fonts: string[], onProgress: (p: StartProgress) => void): Promise<Converter> {
   progressHandler = onProgress;
-  if (current && current.version === m.version && (current.withCjk || !withCjk)) return current.conv;
+  if (ready(m, fonts)) return current!.conv;
   if (starting) await starting.catch(() => {});
-  if (current && current.version === m.version && (current.withCjk || !withCjk)) return current.conv;
+  if (ready(m, fonts)) return current!.conv;
   starting = (async () => {
+    const all = new Set(fonts);
     if (current) {
-      // 需要加中文字体时只能重新初始化，引擎文件已在缓存里，比第一次快很多
-      await current.conv.destroy().catch(() => {});
-      current = null;
+      // 引擎只能在启动时装字体，所以要重启；引擎文件已在缓存里，比第一次快很多
+      if (current.version === m.version) current.fonts.forEach((f) => !CJK_FONT.test(f) && all.add(f));
+      // 直接结束旧的 Worker：库的 destroy() 只是让引擎退出，同一页面里再启动新引擎会崩溃（WebAssembly unreachable）
+      kill();
     }
     const lib = await import('@matbee/libreoffice-converter/browser');
     const base = engineBase(m.version);
-    const fonts = withCjk ? [{ filename: FONT_FILE, data: await readCachedFile(m, FONT_FILE) }] : [];
+    const fontData = await Promise.all([...all].map(async (f) => ({ filename: f, data: await readCachedFile(m, f) })));
     const conv = new lib.WorkerBrowserConverter({
       ...lib.createWasmPaths(base),
       browserWorkerJs: base + 'browser.worker.js',
-      fonts,
+      fonts: fontData,
       onProgress: (p) => progressHandler({ percent: p.percent, message: p.message }),
     });
     await conv.initialize();
-    current = { conv, withCjk, version: m.version };
+    current = { conv, fonts: all, version: m.version };
     return conv;
   })();
   try {
@@ -65,7 +80,7 @@ export class EngineStuck extends Error {}
  */
 export async function convertToPdf(
   m: Manifest,
-  withCjk: boolean,
+  fonts: string[],
   bytes: ArrayBuffer,
   name: string,
   onProgress: (p: StartProgress) => void,
@@ -73,7 +88,7 @@ export async function convertToPdf(
 ): Promise<Uint8Array> {
   const limit = 20_000 + (bytes.byteLength / 1048576) * 20_000;
   for (let attempt = 0; ; attempt++) {
-    const conv = await getConverter(m, withCjk, onProgress);
+    const conv = await getConverter(m, fonts, onProgress);
     let timer = 0;
     const job = conv.convert(new Uint8Array(bytes.slice(0)), { outputFormat: 'pdf' }, name);
     try {
@@ -91,38 +106,6 @@ export async function convertToPdf(
       clearTimeout(timer);
     }
   }
-}
-
-const CJK = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff]/;
-
-/**
- * 判断文档里有没有中日韩文字，决定要不要下载中文字体。
- * .docx / .pptx / .xlsx / .odt 等是 zip，读里面的 XML；拿不准时返回 true。
- */
-export async function hasCjk(bytes: ArrayBuffer): Promise<boolean> {
-  const u8 = new Uint8Array(bytes);
-  if (u8[0] === 0x50 && u8[1] === 0x4b) {
-    try {
-      const { default: JSZip } = await import('jszip');
-      const zip = await JSZip.loadAsync(bytes);
-      const names = Object.keys(zip.files).filter(
-        (n) => /\.xml$/i.test(n) && !/^(\[Content_Types\]|_rels\/|docProps\/)|(fontTable|styles|theme\d*|settings|fonts)\.xml$/i.test(n),
-      );
-      for (const n of names) {
-        // 只看正文文字，不看标签和属性（中文版 Office 会在属性里写“宋体”之类的字体名）
-        const text = (await zip.file(n)!.async('string')).replace(/<[^>]*>/g, '');
-        if (CJK.test(text)) return true;
-      }
-      return false;
-    } catch {
-      return true;
-    }
-  }
-  // RTF 用 \uNNNN 转义中文（十进制，可能为负数）
-  const head = new TextDecoder('latin1').decode(u8.subarray(0, 6));
-  if (head.startsWith('{\\rtf')) return /\\u(-?\d{5}|1[2-9]\d{3})/.test(new TextDecoder('latin1').decode(u8));
-  // 旧版二进制格式（.doc .xls .ppt）不好可靠判断，稳妥起见加载中文字体
-  return true;
 }
 
 export const OFFICE_EXT = /\.(docx?|xlsx?|pptx?|odt|ods|odp|rtf)$/i;

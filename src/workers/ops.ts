@@ -1,3 +1,4 @@
+import type { MessageKey, Params } from '../i18n';
 /**
  * Worker 里能执行的转换操作。key 是操作名，value 是实际函数。
  * 每个转换器都按需动态导入，没用到的功能不会被下载。
@@ -32,4 +33,4 @@ export interface Request {
 
 export type Response =
   | { id: number; ok: true; result: unknown }
-  | { id: number; ok: false; message: string; user: boolean };
+  | { id: number; ok: false; message: string; key?: MessageKey; params?: Params };
