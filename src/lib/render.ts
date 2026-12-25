@@ -2,10 +2,11 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 
 export type PdfjsDoc = PDFDocumentProxy;
 
+// 用 legacy 版本：新版 pdf.js 依赖最新的浏览器特性，在稍旧的浏览器里会直接打不开 PDF
 let pdfjsPromise: Promise<typeof import('pdfjs-dist')> | null = null;
 /** pdf.js 约 400 KB，等用户真的选了文件才加载。 */
 function loadPdfjs(): Promise<typeof import('pdfjs-dist')> {
-  pdfjsPromise ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(
+  pdfjsPromise ??= Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')]).then(
     ([pdfjs, worker]) => {
       pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
       return pdfjs;

@@ -12,19 +12,37 @@
 | PDF 转图片 | 导出 PNG 或 JPG，72 / 150 / 300 DPI，可指定页码范围，多页打包 ZIP |
 | 图片转 PDF | JPG、PNG、WebP、GIF、BMP；A4、Letter、A5 或原图尺寸；可选方向和页边距；带 EXIF 旋转的照片会自动转正；JPG、PNG 原样嵌入不重新压缩 |
 | Word 转 HTML | .docx 转为带样式的 HTML（保留标题、列表、表格、粗斜体和图片），可预览、下载 HTML 或纯文本、复制正文代码 |
+| Office 转 PDF | Word（.docx/.doc）、PowerPoint（.pptx/.ppt）、Excel（.xlsx/.xls）、OpenDocument 和 RTF 转 PDF，用浏览器里的 LibreOffice 排版，保留页眉页脚、页码、编号、表格、图片和图表；可一次选多个文件 |
 | Excel ⇄ CSV | .xlsx 转 CSV/TSV（可选工作表或全部打包，默认加 BOM 方便 Excel 打开中文）；CSV 转 .xlsx（自动识别分隔符和 GBK 编码，多个 CSV 合成一个工作簿，数字识别时保留 007、身份证号这类文本） |
 
 页码范围语法：逗号分隔，每段一个文件；`8-` 表示第 8 页到最后，`-3` 表示前 3 页，`5-3` 按倒序；中文逗号、顿号、分号、空格也可以作分隔符。
 
-暂不支持：设置了打开密码的 PDF、旧版 .doc 和 .xls（请先另存为 .docx、.xlsx）。
+暂不支持：设置了打开密码的 PDF；Word 转 HTML 和 Excel ⇄ CSV 不支持旧版 .doc、.xls（Office 转 PDF 支持）。
 
 ## 架构
 
-按“三级按需加载”的思路组织，第三级（LibreOffice WebAssembly）尚未开始：
+按“三级按需加载”的思路组织，越重的部分越晚下载：
 
 1. **基础应用**：页面框架、标签页、拖放和下载工具。首屏脚本 gzip 后约 6 KB，加样式约 2 KB。
 2. **轻量转换引擎**：每个工具是独立的 chunk，第一次打开对应标签页时才下载。pdf-lib、mammoth、read/write-excel-file 都在后台 Web Worker 里按需导入和运行，处理大文件时页面不会卡住。pdf.js 用它自带的 Worker 渲染缩略图和导出图片（需要画布，所以图片编码在主线程）。
-3. **重量级 WASM 引擎**（规划中）：Word、Excel、PPT 高保真转 PDF。
+3. **重量级 WASM 引擎**：Office 转 PDF 用的 LibreOffice WebAssembly（[@matbee/libreoffice-converter](https://www.npmjs.com/package/@matbee/libreoffice-converter)，MPL-2.0）。只有在“Office 转 PDF”里选了文件才会下载，其他工具完全不受影响。
+
+### Office 转 PDF 的加载方式
+
+| 文件 | 原始大小 | 实际下载（gzip） |
+| --- | --- | --- |
+| soffice.wasm | 147.4 MB | 49.7 MB |
+| soffice.data（LibreOffice 的资源文件） | 99.7 MB | 28.7 MB |
+| NotoSansSC-Regular.otf（只在文档里有中文时下载） | 8.3 MB | 7.2 MB |
+| soffice.js 等脚本 | 约 0.5 MB | 由托管方压缩 |
+
+- **构建时预压缩**：`scripts/build-engine.mjs` 把大文件压成 `.gz`，放在 `dist/engine/<版本>/`，并写出 `manifest.json`（各文件原始和压缩后的大小）。GitHub Pages 对 `.wasm`、`.data`、字体不一定会压缩，所以不依赖它。
+- **浏览器里解压**：`public/sw.js` 是自己的 Service Worker，引擎请求 `soffice.wasm` 时从 Cache Storage 取 `.gz`，用浏览器自带的 `DecompressionStream` 边读边解压。
+- **只下载一次**：下载时显示进度，下完存进 Cache Storage（按版本命名，升级后自动删旧版本）。页面上有“删除本机引擎缓存”按钮。
+- **跨源隔离**：引擎是多线程 WASM，需要 `SharedArrayBuffer`，页面必须是 `crossOriginIsolated`。GitHub Pages 不能加响应头，所以同一个 Service Worker 给页面加上 COOP、COEP 和 CORP 头。它只在第一次使用 Office 转 PDF 时注册，注册后页面自动刷新一次。
+- **中文字体**：先读文档里的文字（docx、pptx、xlsx 等是 zip，只看正文，不看字体名），有中日韩文字才下载思源黑体（Noto Sans SC，SIL OFL 1.1，许可证在 `engine/fonts/`）。
+- **防卡死**：引擎偶尔会在线程里卡住。构建时把引擎的线程池从 4 个加到 8 个，转换时每个文件有超时，超时就重启引擎重试一次。
+- **诊断**：地址后加 `?diag`（例如 `/doc-convert-web/?diag`）会在页面底部列出每个文件的实际传输大小和是否被压缩，用于检查托管方的 gzip 设置。
 
 | 用途 | 库 |
 | --- | --- |
@@ -42,7 +60,11 @@ index.html                 页面框架和标签页
 src/main.ts                按标签页懒加载各个工具
 src/tabs.ts                标签页切换，同步到地址栏 #hash（例如 #word）
 src/ui.ts                  通用界面工具：拖放、提示、拖动排序
-src/tools/                 每个工具的界面（merge、split、organize、pdf2img、img2pdf、word、sheets）
+src/tools/                 每个工具的界面（merge、split、organize、pdf2img、img2pdf、word、sheets、office）
+src/engines/               LibreOffice 引擎：下载、缓存、跨源隔离和转换封装
+public/sw.js               Service Worker：加跨源隔离头、解压引擎文件
+engine/fonts/              中文字体和许可证
+scripts/build-engine.mjs   构建时复制并预压缩引擎文件
 src/converters/            纯转换逻辑，不依赖 DOM，可在 Worker 和 Node 里运行
 src/workers/               转换 Worker、操作注册表和主线程调用接口
 src/lib/                   主线程用的 pdf.js 渲染和下载工具
@@ -60,7 +82,8 @@ scripts/                   用真实 PDF 做端到端检查的脚本
 npm install
 npm run dev        # 开发服务器，默认 http://localhost:5173
 npm test           # 运行测试
-npm run build      # 类型检查并构建到 dist/
+npm run build      # 类型检查、构建到 dist/，并准备 LibreOffice 引擎（约 12 秒）
+npm run build:web  # 只构建网页，不处理引擎
 npm run preview    # 本地预览构建结果
 ```
 
@@ -98,7 +121,7 @@ npx vite-node scripts/smoke-real-pdfs.ts a.pdf b.pdf c.pdf
 
 ## 路线图
 
-- **已完成**：PDF 合并、拆分、整理页面、转图片；图片转 PDF；Word 转 HTML；Excel 与 CSV 互转；GitHub Pages 自动部署
+- **已完成**：PDF 合并、拆分、整理页面、转图片；图片转 PDF；Word 转 HTML；Excel 与 CSV 互转；GitHub Pages 自动部署；Office 转 PDF（LibreOffice WASM，预压缩、缓存、跨源隔离）
 - **下一步候选**：Markdown 转 Word（docx）、JSON 或表格转 PPT（PptxGenJS）、PDF 加水印和页码、PDF 压缩
-- **验证跨源隔离**：引入 coi-serviceworker，确认 GitHub Pages 上 `crossOriginIsolated` 和 `SharedArrayBuffer` 可用（多线程 WASM 的前提）
-- **高保真 Office 转 PDF**：先用现成的 LibreOffice WASM 跑通 DOCX → PDF，测量下载量、初始化耗时、内存和中文排版效果，再考虑按 Writer、Calc、Impress 单独编译、Brotli 分块下载、Cache Storage 缓存和字体拆分
+- **缩小引擎**：按 Writer、Calc、Impress 单独编译，或换 Brotli 压缩（比 gzip 再小约 20%，但浏览器没有自带解压，需要额外的解压库）；中文字体按常用字拆分
+- **更多字体**：宋体（衬线）、日文、韩文字体按需下载
