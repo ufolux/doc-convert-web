@@ -104,20 +104,64 @@ export async function downloadFiles(m: Manifest, names: string[], onProgress: (p
   let loaded = 0;
   for (const name of todo) {
     const url = engineBase(m.version) + name + '.gz';
-    const res = await fetch(url, { cache: 'no-store' });
-    if (!res.ok || !res.body) throw new Error(`下载 ${name} 失败（${res.status}）`);
-    const [forCache, forCount] = res.body.tee();
-    const put = cache.put(url, new Response(forCache, { headers: { 'Content-Type': 'application/gzip' } }));
-    const reader = forCount.getReader();
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      loaded += value.byteLength;
+    const size = m.files[name].gz;
+    const base = loaded;
+    const blob = await fetchInChunks(url, size, (n) => {
+      loaded = base + n;
       onProgress({ loaded, total, file: name });
-    }
-    await put;
+    });
+    if (blob.size !== size) throw new Error(`下载 ${name} 不完整（${blob.size} / ${size} 字节），请重试`);
+    await cache.put(url, new Response(blob, { headers: { 'Content-Type': 'application/gzip' } }));
+    loaded = base + size;
   }
   await removeOldVersions(m.version);
+}
+
+const CHUNK = 4 * 1024 * 1024;
+
+/**
+ * 分段下载（HTTP Range，每段 4 MB），每段失败最多重试 3 次。
+ * 一次下几十 MB 时，网络稍有中断整个文件就要重来；有的代理还会掐断太大的响应。
+ * 服务器不支持 Range 时退回到一次下完。
+ */
+async function fetchInChunks(url: string, size: number, onBytes: (n: number) => void): Promise<Blob> {
+  const parts: Blob[] = [];
+  let pos = 0;
+  while (pos < size) {
+    const end = Math.min(pos + CHUNK, size) - 1;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await fetch(url, { headers: { Range: `bytes=${pos}-${end}` }, cache: 'no-store' });
+        if (res.status === 200 && pos === 0) return await readBody(res, (n) => onBytes(n));
+        if (res.status !== 206) throw new Error(`HTTP ${res.status}`);
+        const part = await readBody(res, (n) => onBytes(pos + n));
+        if (part.size !== end - pos + 1) throw new Error('分段长度不对');
+        parts.push(part);
+        pos = end + 1;
+        break;
+      } catch (e) {
+        onBytes(pos);
+        if (attempt >= 4) throw new Error(`下载转换引擎时网络中断，请检查网络后重试（${e instanceof Error ? e.message : e}）`);
+        await new Promise((r) => setTimeout(r, 1000 * attempt));
+      }
+    }
+  }
+  return new Blob(parts);
+}
+
+async function readBody(res: Response, onBytes: (n: number) => void): Promise<Blob> {
+  if (!res.body) throw new Error('没有内容');
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    n += value.byteLength;
+    onBytes(n);
+  }
+  return new Blob(chunks as BlobPart[]);
 }
 
 /** 从缓存读出一个文件并解压。 */

@@ -38,6 +38,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // 引擎压缩包由页面自己分段下载，直接走网络
+  if (url.pathname.endsWith('.gz')) return;
   const m = url.pathname.match(ENGINE_FILE);
   if (m) {
     event.respondWith(engineFile(req, m[1], m[2]));
