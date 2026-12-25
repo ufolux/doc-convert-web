@@ -147,7 +147,16 @@ export function init(): void {
     toast('已删除本地缓存的转换引擎，下次使用时会重新下载');
     await refreshStatus();
   });
-  void refreshStatus();
+  void refreshStatus().then(() => {
+    // 打开这个标签页时就启用跨源隔离（注册 Service Worker 并刷新一次），
+    // 这样用户第一次选的文件不会因为刷新而丢掉
+    if (!supportsEngine() && !window.crossOriginIsolated) {
+      engineText.textContent = '正在启用转换环境，页面会自动刷新一次…';
+      ensureIsolation().catch((e) => {
+        engineText.textContent = errMsg(e);
+      });
+    }
+  });
 }
 
 /** 引擎的英文进度提示换成中文 */
