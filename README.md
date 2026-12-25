@@ -1,47 +1,56 @@
 # doc-convert-web
 
-纯前端的文档转换工具。第一期提供 **PDF 合并** 和 **PDF 拆分**，所有处理都在浏览器里完成，文件不会上传到任何服务器。
+纯前端的文档转换工具箱。所有处理都在浏览器里完成，文件不会上传到任何服务器。
 
 ## 功能
 
-**合并 PDF**
+| 工具 | 说明 |
+| --- | --- |
+| 合并 PDF | 多个 PDF 拖入，缩略图预览，拖动或按钮排序，合并下载 |
+| 拆分 PDF | 按页码范围（如 `1-3, 5, 8-`）、每页一份、每 N 页一份；可把选中的页合成一个文件；多份输出打包 ZIP |
+| 整理页面 | 单页或全部旋转、删除页面、拖动排序、倒序，保存为新 PDF |
+| PDF 转图片 | 导出 PNG 或 JPG，72 / 150 / 300 DPI，可指定页码范围，多页打包 ZIP |
+| 图片转 PDF | JPG、PNG、WebP、GIF、BMP；A4、Letter、A5 或原图尺寸；可选方向和页边距；带 EXIF 旋转的照片会自动转正；JPG、PNG 原样嵌入不重新压缩 |
+| Word 转 HTML | .docx 转为带样式的 HTML（保留标题、列表、表格、粗斜体和图片），可预览、下载 HTML 或纯文本、复制正文代码 |
+| Excel ⇄ CSV | .xlsx 转 CSV/TSV（可选工作表或全部打包，默认加 BOM 方便 Excel 打开中文）；CSV 转 .xlsx（自动识别分隔符和 GBK 编码，多个 CSV 合成一个工作簿，数字识别时保留 007、身份证号这类文本） |
 
-- 一次拖入或选择多个 PDF，显示首页缩略图、页数和大小
-- 拖动卡片或用 ← → 按钮调整顺序，✕ 移除
-- 点“合并并下载”得到一个 PDF（文件名为 `第一个文件名_合并.pdf`）
+页码范围语法：逗号分隔，每段一个文件；`8-` 表示第 8 页到最后，`-3` 表示前 3 页，`5-3` 按倒序；中文逗号、顿号、分号、空格也可以作分隔符。
 
-**拆分 PDF**
+暂不支持：设置了打开密码的 PDF、旧版 .doc 和 .xls（请先另存为 .docx、.xlsx）。
 
-- 按页码范围：例如 `1-3, 5, 8-`，每段输出一个文件；`8-` 表示第 8 页到最后，`-3` 表示前 3 页，`5-3` 按倒序输出；中文逗号、顿号、分号、空格也可以作分隔符
-- 勾选“选中的页合成一个文件”，可以把选中的页按顺序提取成一个 PDF
-- 每页一个文件、每 N 页一个文件
-- 点击缩略图可以快速增删页码，缩略图上会标出每页进入第几个文件
-- 只有一个输出时直接下载 PDF；多个输出时下载 ZIP，同时列出每个文件的单独下载链接
+## 架构
 
-设置了打开密码或加密的 PDF 暂时不支持，会给出提示。
+按“三级按需加载”的思路组织，第三级（LibreOffice WebAssembly）尚未开始：
 
-## 技术栈
+1. **基础应用**：页面框架、标签页、拖放和下载工具。首屏脚本 gzip 后约 6 KB，加样式约 2 KB。
+2. **轻量转换引擎**：每个工具是独立的 chunk，第一次打开对应标签页时才下载。pdf-lib、mammoth、read/write-excel-file 都在后台 Web Worker 里按需导入和运行，处理大文件时页面不会卡住。pdf.js 用它自带的 Worker 渲染缩略图和导出图片（需要画布，所以图片编码在主线程）。
+3. **重量级 WASM 引擎**（规划中）：Word、Excel、PPT 高保真转 PDF。
 
 | 用途 | 库 |
 | --- | --- |
-| 合并、拆分（读写 PDF 结构） | [pdf-lib](https://pdf-lib.js.org/) |
-| 缩略图渲染 | [pdf.js](https://mozilla.github.io/pdf.js/)（`pdfjs-dist`，在 Web Worker 里解析） |
-| 多文件打包 | [JSZip](https://stuk.github.io/jszip/) |
-| 构建 | [Vite](https://vite.dev/) + TypeScript，无前端框架 |
+| 合并、拆分、整理页面、图片转 PDF | [pdf-lib](https://pdf-lib.js.org/) |
+| 缩略图、PDF 转图片 | [pdf.js](https://mozilla.github.io/pdf.js/)（`pdfjs-dist`） |
+| Word 转 HTML | [mammoth.js](https://github.com/mwilliamson/mammoth.js) |
+| 读写 .xlsx | [read-excel-file](https://gitlab.com/catamphetamine/read-excel-file)、[write-excel-file](https://gitlab.com/catamphetamine/write-excel-file) |
+| 打包 ZIP | [JSZip](https://stuk.github.io/jszip/) |
+| 构建 | [Vite](https://vite.dev/) + TypeScript，未使用前端框架 |
 
 目录结构：
 
 ```
-index.html            页面结构
-src/main.ts           界面逻辑（标签页、拖放、排序、预览、下载）
-src/style.css         样式（自动适配深色模式）
-src/lib/pdf.ts        合并、拆分
-src/lib/ranges.ts     页码范围解析
-src/lib/render.ts     pdf.js 缩略图
-src/lib/download.ts   下载、ZIP 打包、文件名工具
-tests/                单元测试和界面接线测试（Vitest）
-scripts/              用真实 PDF 做端到端检查的脚本
+index.html                 页面框架和标签页
+src/main.ts                按标签页懒加载各个工具
+src/tabs.ts                标签页切换，同步到地址栏 #hash（例如 #word）
+src/ui.ts                  通用界面工具：拖放、提示、拖动排序
+src/tools/                 每个工具的界面（merge、split、organize、pdf2img、img2pdf、word、sheets）
+src/converters/            纯转换逻辑，不依赖 DOM，可在 Worker 和 Node 里运行
+src/workers/               转换 Worker、操作注册表和主线程调用接口
+src/lib/                   主线程用的 pdf.js 渲染和下载工具
+tests/                     转换逻辑单元测试和界面测试（Vitest + happy-dom）
+scripts/                   用真实 PDF 做端到端检查的脚本
 ```
+
+新增一个轻量工具：在 `src/converters/` 写转换函数，在 `src/workers/ops.ts` 注册，在 `src/tools/` 写界面并导出 `init()`，最后在 `index.html` 加标签页、在 `src/main.ts` 加一行懒加载。
 
 ## 本地运行
 
@@ -89,6 +98,7 @@ npx vite-node scripts/smoke-real-pdfs.ts a.pdf b.pdf c.pdf
 
 ## 路线图
 
-- **第一期（当前）**：PDF 合并、拆分
-- **第二期候选**：PDF 转图片（pdf.js 已在依赖里）、页面旋转和删除、图片合成 PDF、Word 转 HTML（mammoth.js）、Excel 与 CSV 互转（SheetJS）
-- **后期**：PPT、Word 转 PDF。浏览器里要做到排版不走样，主要有三条路：把 LibreOffice 编译成 WebAssembly（首次加载几十 MB，中文字体另需打包）；自己解析 OOXML 再渲染（docx-preview、pptx-preview 一类，体积小但复杂版式易走样）；或使用商业 WebAssembly SDK
+- **已完成**：PDF 合并、拆分、整理页面、转图片；图片转 PDF；Word 转 HTML；Excel 与 CSV 互转；GitHub Pages 自动部署
+- **下一步候选**：Markdown 转 Word（docx）、JSON 或表格转 PPT（PptxGenJS）、PDF 加水印和页码、PDF 压缩
+- **验证跨源隔离**：引入 coi-serviceworker，确认 GitHub Pages 上 `crossOriginIsolated` 和 `SharedArrayBuffer` 可用（多线程 WASM 的前提）
+- **高保真 Office 转 PDF**：先用现成的 LibreOffice WASM 跑通 DOCX → PDF，测量下载量、初始化耗时、内存和中文排版效果，再考虑按 Writer、Calc、Impress 单独编译、Brotli 分块下载、Cache Storage 缓存和字体拆分

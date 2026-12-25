@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import JSZip from 'jszip';
+import { makeDocx } from './helpers';
 
 vi.mock('../src/lib/render', () => ({
   openDoc: async (bytes: ArrayBuffer) => {
@@ -17,6 +18,13 @@ vi.mock('../src/lib/render', () => ({
   renderThumb: async () => document.createElement('canvas'),
   closeDoc: async () => {},
 }));
+
+vi.mock('../src/workers/client', async () => {
+  const { ops } = await import('../src/workers/ops');
+  return {
+    runInWorker: (op: keyof typeof ops, args: unknown[]) => (ops[op] as (...a: unknown[]) => Promise<unknown>)(...args),
+  };
+});
 
 const saved: { blob: Blob; name: string }[] = [];
 vi.mock('../src/lib/download', async (orig) => ({
@@ -48,8 +56,9 @@ function setFiles(input: HTMLInputElement, files: File[]) {
 
 beforeAll(async () => {
   const html = readFileSync(resolve(__dirname, '../index.html'), 'utf8');
-  document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>'));
-  await import('../src/main');
+  document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>')).replace(/<script[^>]*><\/script>/g, '');
+  const { ready } = await import('../src/main');
+  for (const t of ['merge', 'split', 'organize', 'pdf2img', 'img2pdf', 'word', 'sheets']) await ready(t);
 });
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -131,5 +140,60 @@ describe('拆分界面', () => {
     await until(() => saved.length === 1);
     const zip = await JSZip.loadAsync(await saved[0].blob.arrayBuffer());
     expect(Object.keys(zip.files)).toHaveLength(5);
+  });
+});
+
+describe('其他工具', () => {
+  it('每个工具都完成了初始化', () => {
+    for (const id of ['panel-organize', 'panel-pdf2img', 'panel-img2pdf', 'panel-word', 'panel-sheets']) {
+      expect(document.getElementById(id)!.querySelector('.drop')).not.toBeNull();
+    }
+  });
+
+  it('CSV 转 Excel：两个 CSV 合成一个工作簿', async () => {
+    saved.length = 0;
+    const a = new File(['名称,数量\n苹果,3\n'], '水果.csv', { type: 'text/csv' });
+    const b = new File(['x;y\n1;2\n'], '坐标.csv', { type: 'text/csv' });
+    setFiles($('s-input'), [a, b]);
+    await until(() => !$('s-csvs').hidden);
+    expect($('s-csv-list').textContent).toContain('分隔符：分号');
+    $<HTMLButtonElement>('s-xlsx-run').click();
+    await until(() => saved.length === 1);
+    expect(saved[0].name).toBe('水果_等2个表.xlsx');
+    const { readWorkbook } = await import('../src/converters/sheets');
+    const wb = await readWorkbook(await saved[0].blob.arrayBuffer());
+    expect(wb.map((s) => s.name)).toEqual(['水果', '坐标']);
+    expect(wb[0].rows).toEqual([['名称', '数量'], ['苹果', 3]]);
+  });
+
+  it('Excel 转 CSV：选择工作表后下载', async () => {
+    saved.length = 0;
+    document.querySelector<HTMLButtonElement>('#s-csvs .s-reset')!.click();
+    const { csvToXlsx } = await import('../src/converters/sheets');
+    const buf = await csvToXlsx([{ name: 'one.csv', text: 'a\n1' }, { name: 'two.csv', text: 'b\n2' }], { inferTypes: true });
+    setFiles($('s-input'), [new File([buf], '报表.xlsx')]);
+    await until(() => !$('s-xlsx').hidden);
+    expect($<HTMLButtonElement>('s-all').hidden).toBe(false);
+    const sel = $<HTMLSelectElement>('s-sheet');
+    sel.value = '1';
+    sel.dispatchEvent(new Event('change'));
+    expect($('s-xlsx-preview').textContent).toContain('b');
+    $<HTMLButtonElement>('s-csv').click();
+    await until(() => saved.length === 1);
+    expect(saved[0].name).toBe('报表_two.csv');
+    const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await saved[0].blob.arrayBuffer());
+    expect(text).toBe('\ufeffb\r\n2');
+  });
+
+  it('Word 转 HTML：预览并下载', async () => {
+    saved.length = 0;
+    setFiles($('w-input'), [new File([await makeDocx()], '报告.docx')]);
+    await until(() => !$('w-body').hidden);
+    expect($<HTMLIFrameElement>('w-preview').srcdoc).toContain('<h1>测试标题</h1>');
+    expect($<HTMLIFrameElement>('w-preview').hasAttribute('sandbox')).toBe(true);
+    $<HTMLButtonElement>('w-html').click();
+    expect(saved[0].name).toBe('报告.html');
+    $<HTMLButtonElement>('w-txt').click();
+    expect(saved[1].name).toBe('报告.txt');
   });
 });

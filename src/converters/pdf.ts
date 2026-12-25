@@ -1,6 +1,7 @@
 import { PDFDocument } from 'pdf-lib';
+import { UserError } from './errors';
 
-export class PdfError extends Error {}
+export class PdfError extends UserError {}
 
 async function load(bytes: ArrayBuffer | Uint8Array, name = '文件'): Promise<PDFDocument> {
   try {
