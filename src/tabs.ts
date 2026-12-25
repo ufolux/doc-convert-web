@@ -11,15 +11,16 @@ export function initTabs(onShow: (tool: string) => void): void {
       document.getElementById(t.getAttribute('aria-controls')!)!.hidden = !on;
     }
     onShow(target.dataset.tool!);
+    // 用 pushState，浏览器的“后退”能回到上一个工具
     if (updateHash && location.hash !== `#${target.dataset.tool}`) {
-      history.replaceState(null, '', `#${target.dataset.tool}`);
+      history.pushState(null, '', `#${target.dataset.tool}`);
     }
   }
 
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => show(t.dataset.tool!, true));
     t.addEventListener('keydown', (e) => {
-      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
       if (!d) return;
       e.preventDefault();
       const next = tabs[(i + d + tabs.length) % tabs.length];
@@ -28,5 +29,6 @@ export function initTabs(onShow: (tool: string) => void): void {
     });
   });
   window.addEventListener('hashchange', () => show(location.hash.slice(1), false));
+  window.addEventListener('popstate', () => show(location.hash.slice(1), false));
   show(location.hash.slice(1), false);
 }
