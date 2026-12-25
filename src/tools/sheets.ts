@@ -98,6 +98,11 @@ export function init(): void {
       toast('暂不支持旧版 .xls，请先在 Excel 里另存为 .xlsx', true);
       return;
     }
+    if (xlsx || csvFiles.length) {
+      // 换成另一种方向时，先收起上一次的结果
+      $('s-xlsx').hidden = true;
+      $('s-csvs').hidden = true;
+    }
     if (xlsx) {
       if (files.length > 1) toast('一次只能转换一个 Excel 文件，已使用第一个', true);
       const drop = $('s-drop');

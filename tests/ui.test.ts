@@ -185,6 +185,13 @@ describe('其他工具', () => {
     expect(text).toBe('\ufeffb\r\n2');
   });
 
+  it('Excel 结果显示时再拖入 CSV，会收起 Excel 的结果', async () => {
+    expect($('s-xlsx').hidden).toBe(false);
+    setFiles($('s-input'), [new File(['a,b\n1,2\n'], 'x.csv', { type: 'text/csv' })]);
+    await until(() => !$('s-csvs').hidden);
+    expect($('s-xlsx').hidden).toBe(true);
+  });
+
   it('Word 转 HTML：预览并下载', async () => {
     saved.length = 0;
     setFiles($('w-input'), [new File([await makeDocx()], '报告.docx')]);
