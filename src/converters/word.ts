@@ -23,6 +23,8 @@ const STYLE = `
   img { max-width: 100%; height: auto; }
   table { border-collapse: collapse; margin: 1em 0; }
   td, th { border: 1px solid #c8ccd8; padding: 6px 10px; vertical-align: top; }
+  td > p:first-child, th > p:first-child { margin-top: 0; }
+  td > p:last-child, th > p:last-child { margin-bottom: 0; }
   h1, h2, h3 { line-height: 1.3; }
 `;
 
