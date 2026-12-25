@@ -1,4 +1,5 @@
-import { $, toast, wireDrop, withBusy, moveById, makeSortable, iconButton } from '../ui';
+import { $, toast, wireDrop, withBusy, moveById, makeSortable, moveButtons } from '../ui';
+import { t } from '../i18n';
 import { saveBlob, toBlob, formatSize } from '../lib/download';
 import { jpegOrientation, sniffImage } from '../converters/image-info';
 import type { ImageInput, LayoutOptions, PageSizeKey, Orientation } from '../converters/images';
@@ -22,7 +23,7 @@ async function prepare(file: File): Promise<ImageInput> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const kind = sniffImage(bytes);
   const bitmap = await createImageBitmap(new Blob([bytes]), { imageOrientation: 'from-image' }).catch(() => null);
-  if (!bitmap) throw new UserError(`“${file.name}”不是浏览器能识别的图片`);
+  if (!bitmap) throw new UserError('img2pdf.unreadable', { name: file.name });
   const { width, height } = bitmap;
   if (kind === 'png' || (kind === 'jpeg' && jpegOrientation(bytes) === 1)) {
     bitmap.close();
@@ -44,41 +45,41 @@ async function prepare(file: File): Promise<ImageInput> {
 export function init(): void {
   const panel = $('panel-img2pdf');
   panel.innerHTML = `
-    <h1 class="tool-title">图片转 PDF</h1>
+    <h1 class="tool-title">${t('img2pdf.title')}</h1>
     <label class="drop" id="i2p-drop">
       <input type="file" id="i2p-input" accept="${ACCEPT}" multiple hidden />
-      <strong>拖入图片，或点击选择</strong>
-      <span>支持 JPG、PNG、WebP、GIF、BMP，每张图片一页，可以拖动调整顺序</span>
+      <strong>${t('img2pdf.drop')}</strong>
+      <span>${t('img2pdf.dropHint')}</span>
     </label>
     <div class="form-grid" id="i2p-opts">
-      <label>纸张
+      <label>${t('img2pdf.paper')}
         <select id="i2p-size">
           <option value="a4" selected>A4</option>
           <option value="letter">Letter</option>
           <option value="a5">A5</option>
-          <option value="fit">和图片一样大</option>
+          <option value="fit">${t('img2pdf.paperFit')}</option>
         </select>
       </label>
-      <label>方向
+      <label>${t('img2pdf.orientation')}
         <select id="i2p-orient">
-          <option value="auto" selected>跟随图片</option>
-          <option value="portrait">竖向</option>
-          <option value="landscape">横向</option>
+          <option value="auto" selected>${t('img2pdf.orientAuto')}</option>
+          <option value="portrait">${t('img2pdf.portrait')}</option>
+          <option value="landscape">${t('img2pdf.landscape')}</option>
         </select>
       </label>
-      <label>页边距
+      <label>${t('img2pdf.margin')}
         <select id="i2p-margin">
-          <option value="0">无</option>
-          <option value="20" selected>小（7 毫米）</option>
-          <option value="40">大（14 毫米）</option>
+          <option value="0">${t('img2pdf.marginNone')}</option>
+          <option value="20" selected>${t('img2pdf.marginSmall')}</option>
+          <option value="40">${t('img2pdf.marginLarge')}</option>
         </select>
       </label>
     </div>
     <ol class="file-list" id="i2p-list"></ol>
     <div class="actions">
       <span id="i2p-summary" class="muted"></span>
-      <button class="ghost" id="i2p-clear" disabled>清空</button>
-      <button class="primary" id="i2p-run" disabled>生成 PDF</button>
+      <button class="ghost" id="i2p-clear" disabled>${t('common.clear')}</button>
+      <button class="primary" id="i2p-run" disabled>${t('img2pdf.run')}</button>
     </div>`;
 
   let items: ImgItem[] = [];
@@ -125,23 +126,21 @@ export function init(): void {
         const tools = document.createElement('div');
         tools.className = 'card-tools';
         tools.append(
-          iconButton('←', '前移', () => move(item.id, idx - 1), idx === 0),
-          iconButton('→', '后移', () => move(item.id, idx + 2), idx === items.length - 1),
-          iconButton('✕', '移除', () => remove(item.id), false, 'remove'),
+          ...moveButtons(() => move(item.id, idx - 1), () => move(item.id, idx + 2), () => remove(item.id), idx === 0, idx === items.length - 1),
         );
         li.append(order, thumb, name, meta, tools);
         makeSortable(li, item.id, idx, list, drag, move);
         return li;
       }),
     );
-    $('i2p-summary').textContent = items.length ? `${items.length} 张图片` : '';
+    $('i2p-summary').textContent = items.length ? t('img2pdf.count', { n: items.length }) : '';
     run.disabled = items.length === 0;
     clear.disabled = items.length === 0;
   }
 
   wireDrop($('i2p-drop'), $<HTMLInputElement>('i2p-input'), (files) => {
     const imgs = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp|avif)$/i.test(f.name));
-    if (imgs.length < files.length) toast('已忽略不是图片的文件', true);
+    if (imgs.length < files.length) toast(t('img2pdf.skipped'), true);
     for (const file of imgs) {
       const item: ImgItem = { id: nextId++, file, url: URL.createObjectURL(file) };
       item.prepared = prepare(file);
@@ -158,7 +157,7 @@ export function init(): void {
   });
 
   run.addEventListener('click', () =>
-    withBusy(run, '正在生成…', async () => {
+    withBusy(run, t('img2pdf.busy'), async () => {
       const opts: LayoutOptions = {
         pageSize: $<HTMLSelectElement>('i2p-size').value as PageSizeKey,
         orientation: $<HTMLSelectElement>('i2p-orient').value as Orientation,
@@ -167,9 +166,9 @@ export function init(): void {
       const inputs = await Promise.all(items.map((i) => i.prepared ?? prepare(i.file)));
       const out = await runInWorker('imagesToPdf', [inputs, opts]);
       const first = items[0].file.name.replace(/\.[^.]+$/, '') || 'images';
-      const name = items.length === 1 ? `${first}.pdf` : `${first}_等${items.length}张.pdf`;
+      const name = items.length === 1 ? `${first}.pdf` : t('img2pdf.fileNameMany', { first, total: items.length, more: items.length - 1 });
       saveBlob(toBlob(out), name);
-      toast(`已把 ${items.length} 张图片生成 ${name}`);
+      toast(t('img2pdf.done', { images: t('img2pdf.count', { n: items.length }), name }));
     }),
   );
 }

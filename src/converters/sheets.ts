@@ -13,7 +13,7 @@ export async function readWorkbook(bytes: ArrayBuffer): Promise<SheetRows[]> {
     const sheets = await readXlsxFile(bytes);
     return sheets.map((s) => ({ name: s.sheet, rows: s.data }));
   } catch {
-    throw new UserError('无法读取这个表格。目前只支持 .xlsx，旧版 .xls 请先另存为 .xlsx');
+    throw new UserError('err.xlsxUnreadable');
   }
 }
 
@@ -49,7 +49,7 @@ export function safeSheetName(name: string, used: Set<string>): string {
 
 /** 把一个或多个 CSV 写成一个 .xlsx，每个 CSV 一个工作表。 */
 export async function csvToXlsx(inputs: XlsxInput[], opts: { inferTypes: boolean }): Promise<ArrayBuffer> {
-  if (inputs.length === 0) throw new UserError('请至少添加一个 CSV 文件');
+  if (inputs.length === 0) throw new UserError('err.noCsv');
   const { default: writeXlsxFile } = await import('write-excel-file/universal');
   const used = new Set<string>();
   const sheets = inputs.map((inp) => {

@@ -2,6 +2,8 @@
  * 管理按需下载的 LibreOffice 引擎：跨源隔离、带进度的下载、Cache Storage 缓存、清理。
  * 只有“Office 转 PDF”工具会加载这个模块。
  */
+import { UserError } from '../converters/errors';
+import type { MessageKey } from '../i18n';
 
 export interface EngineFile {
   raw: number;
@@ -14,8 +16,12 @@ export interface Manifest {
   files: Record<string, EngineFile>;
 }
 
-export const FONT_FILE = 'NotoSansSC-Regular.otf';
 export const CORE_FILES = ['soffice.wasm', 'soffice.data'];
+
+/** 引擎以外按需下载的字体。 */
+export function fontFiles(m: Manifest): string[] {
+  return Object.keys(m.files).filter((n) => !CORE_FILES.includes(n));
+}
 const CACHE_PREFIX = 'doc-engine-';
 const RELOAD_FLAG = 'doc-engine-isolation-reload';
 
@@ -30,17 +36,17 @@ export function engineBase(version: string): string {
 
 export async function loadManifest(): Promise<Manifest> {
   const cur = await fetch(new URL('engine/current.json', siteBase()), { cache: 'no-cache' });
-  if (!cur.ok) throw new Error('转换引擎还没有部署');
+  if (!cur.ok) throw new UserError('engine.notDeployed');
   const { version } = (await cur.json()) as { version: string };
   const res = await fetch(new URL('manifest.json', engineBase(version)));
-  if (!res.ok) throw new Error('转换引擎清单读取失败');
+  if (!res.ok) throw new UserError('engine.manifestFailed');
   return res.json();
 }
 
-export function supportsEngine(): string | null {
-  if (!('serviceWorker' in navigator)) return '这个浏览器不支持 Service Worker，无法运行转换引擎';
-  if (typeof DecompressionStream === 'undefined') return '这个浏览器版本太旧，请更新到最新版 Chrome、Edge、Safari 或 Firefox';
-  if (typeof WebAssembly === 'undefined') return '这个浏览器不支持 WebAssembly';
+export function supportsEngine(): MessageKey | null {
+  if (!('serviceWorker' in navigator)) return 'engine.noServiceWorker';
+  if (typeof DecompressionStream === 'undefined') return 'engine.tooOld';
+  if (typeof WebAssembly === 'undefined') return 'engine.noWasm';
   return null;
 }
 
@@ -57,7 +63,7 @@ export async function ensureIsolation(): Promise<boolean> {
   await navigator.serviceWorker.ready;
   if (sessionStorage.getItem(RELOAD_FLAG)) {
     sessionStorage.removeItem(RELOAD_FLAG);
-    throw new Error('无法启用跨源隔离。请确认没有在隐私模式或禁用了 Service Worker 的浏览器里打开');
+    throw new UserError('engine.isolationFailed');
   }
   sessionStorage.setItem(RELOAD_FLAG, '1');
   location.reload();
@@ -110,7 +116,7 @@ export async function downloadFiles(m: Manifest, names: string[], onProgress: (p
       loaded = base + n;
       onProgress({ loaded, total, file: name });
     });
-    if (blob.size !== size) throw new Error(`下载 ${name} 不完整（${blob.size} / ${size} 字节），请重试`);
+    if (blob.size !== size) throw new UserError('engine.incomplete', { name });
     await cache.put(url, new Response(blob, { headers: { 'Content-Type': 'application/gzip' } }));
     loaded = base + size;
   }
@@ -135,13 +141,16 @@ async function fetchInChunks(url: string, size: number, onBytes: (n: number) => 
         if (res.status === 200 && pos === 0) return await readBody(res, (n) => onBytes(n));
         if (res.status !== 206) throw new Error(`HTTP ${res.status}`);
         const part = await readBody(res, (n) => onBytes(pos + n));
-        if (part.size !== end - pos + 1) throw new Error('分段长度不对');
+        if (part.size !== end - pos + 1) throw new Error(`short range ${part.size}`);
         parts.push(part);
         pos = end + 1;
         break;
       } catch (e) {
         onBytes(pos);
-        if (attempt >= 4) throw new Error(`下载转换引擎时网络中断，请检查网络后重试（${e instanceof Error ? e.message : e}）`);
+        if (attempt >= 4) {
+          console.error(e);
+          throw new UserError('engine.network');
+        }
         await new Promise((r) => setTimeout(r, 1000 * attempt));
       }
     }
@@ -150,7 +159,7 @@ async function fetchInChunks(url: string, size: number, onBytes: (n: number) => 
 }
 
 async function readBody(res: Response, onBytes: (n: number) => void): Promise<Blob> {
-  if (!res.body) throw new Error('没有内容');
+  if (!res.body) throw new Error('empty body');
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let n = 0;
@@ -168,7 +177,7 @@ async function readBody(res: Response, onBytes: (n: number) => void): Promise<Bl
 export async function readCachedFile(m: Manifest, name: string): Promise<Uint8Array> {
   const cache = await openCache(m.version);
   const res = await cache.match(engineBase(m.version) + name + '.gz');
-  if (!res?.body) throw new Error(`${name} 不在缓存里`);
+  if (!res?.body) throw new UserError('engine.notCached', { name });
   const stream = res.body.pipeThrough(new DecompressionStream('gzip'));
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }

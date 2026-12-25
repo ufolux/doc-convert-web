@@ -1,6 +1,7 @@
 import './style.css';
 import { initTabs } from './tabs';
 import { toast } from './ui';
+import { LOCALES, applyStatic, loadLocale, locale, pickLocale, saveLocale, t } from './i18n';
 
 // 拖到页面其他位置时不要让浏览器直接打开文件
 window.addEventListener('dragover', (e) => e.preventDefault());
@@ -31,18 +32,53 @@ function start(tool: string): Promise<void> {
       .catch((e) => {
         started.delete(tool);
         console.error(e);
-        toast('工具加载失败，请检查网络后刷新页面', true);
+        toast(t('app.toolLoadFailed'), true);
       });
     started.set(tool, p);
   }
   return p;
 }
 
-initTabs((tool) => void start(tool));
+/** 头部的语言菜单。换语言后整页刷新，所有工具都用新语言重新生成。 */
+function initLanguageMenu(): void {
+  const sel = document.getElementById('lang-select') as HTMLSelectElement | null;
+  if (!sel) return;
+  sel.replaceChildren(
+    ...LOCALES.map((l) => {
+      const o = document.createElement('option');
+      o.value = l.code;
+      o.lang = l.code;
+      o.textContent = l.name;
+      return o;
+    }),
+  );
+  sel.value = locale();
+  sel.addEventListener('change', () => {
+    saveLocale(sel.value);
+    const url = new URL(location.href);
+    url.searchParams.delete('lang');
+    location.replace(url.href);
+  });
+}
+
+const i18nReady = loadLocale(pickLocale())
+  .catch((e) => {
+    console.error(e);
+    return loadLocale('en');
+  })
+  .then(() => {
+    applyStatic();
+    document.title = t('app.title');
+    // 处理中时上传区标题后面显示的文字（写在 CSS 的 ::after 里）
+    document.documentElement.style.setProperty('--busy-text', JSON.stringify(t('common.busy')));
+    initLanguageMenu();
+    document.documentElement.removeAttribute('data-i18n-pending');
+    initTabs((tool) => void start(tool));
+  });
 
 if (new URLSearchParams(location.search).has('diag')) {
   window.addEventListener('load', () => setTimeout(() => void import('./diag').then((m) => m.runDiag()), 300));
 }
 
 /** 测试用：等某个工具初始化完成。 */
-export const ready = (tool: string) => start(tool);
+export const ready = (tool: string) => i18nReady.then(() => start(tool));

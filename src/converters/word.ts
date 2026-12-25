@@ -43,7 +43,7 @@ export async function docxToHtml(bytes: ArrayBuffer, title = 'document'): Promis
     warnings = r.messages.map((m) => m.message);
     text = (await mammoth.extractRawText({ arrayBuffer: bytes.slice(0) })).value;
   } catch {
-    throw new UserError('无法读取这个文件。目前只支持 .docx，旧版 .doc 请先另存为 .docx');
+    throw new UserError('err.docxUnreadable');
   }
   const html = `<!doctype html>
 <html lang="zh-CN">

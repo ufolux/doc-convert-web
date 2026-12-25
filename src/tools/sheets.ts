@@ -1,4 +1,5 @@
 import { $, toast, wireDrop, withBusy } from '../ui';
+import { t, locale, type MessageKey } from '../i18n';
 import { saveBlob, zipFiles, formatSize } from '../lib/download';
 import { runInWorker } from '../workers/client';
 import { cellToString, decodeText, detectDelimiter, parseCsv, stripBom, type Delimiter } from '../converters/csv';
@@ -6,7 +7,7 @@ import type { SheetRows } from '../converters/sheets';
 
 const PREVIEW_ROWS = 20;
 const PREVIEW_COLS = 12;
-const DELIM_NAMES: Record<Delimiter, string> = { ',': '逗号', ';': '分号', '\t': '制表符', '|': '竖线' };
+const DELIM_NAMES: Record<Delimiter, MessageKey> = { ',': 'sheets.nameComma', ';': 'sheets.nameSemicolon', '\t': 'sheets.nameTab', '|': 'sheets.namePipe' };
 
 function previewTable(rows: unknown[][]): HTMLTableElement {
   const table = document.createElement('table');
@@ -33,40 +34,40 @@ export function init(): void {
     <h1 class="tool-title">Excel ⇄ CSV</h1>
     <label class="drop" id="s-drop">
       <input type="file" id="s-input" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" multiple hidden />
-      <strong>拖入 .xlsx 转成 CSV，或拖入 CSV 转成 Excel</strong>
-      <span>多个 CSV 会合成一个 Excel，每个文件一个工作表</span>
+      <strong>${t('sheets.drop')}</strong>
+      <span>${t('sheets.dropHint')}</span>
     </label>
 
     <div id="s-xlsx" hidden>
-      <div class="split-file"><span id="s-xlsx-name"></span><button class="ghost s-reset">换文件</button></div>
+      <div class="split-file"><span id="s-xlsx-name"></span><button class="ghost s-reset">${t('sheets.changeFiles')}</button></div>
       <div class="form-grid">
-        <label>工作表 <select id="s-sheet"></select></label>
-        <label>分隔符
+        <label>${t('sheets.sheet')} <select id="s-sheet"></select></label>
+        <label>${t('sheets.delimiter')}
           <select id="s-delim">
-            <option value=",">逗号 ,</option>
-            <option value=";">分号 ;</option>
-            <option value="\t">制表符（TSV）</option>
+            <option value=",">${t('sheets.delimComma')}</option>
+            <option value=";">${t('sheets.delimSemicolon')}</option>
+            <option value="\t">${t('sheets.delimTab')}</option>
           </select>
         </label>
-        <label class="inline-check"><input type="checkbox" id="s-bom" checked /> 加 BOM（Excel 打开中文不乱码）</label>
+        <label class="inline-check"><input type="checkbox" id="s-bom" checked /> ${t('sheets.bom')}</label>
       </div>
       <p class="preview" id="s-xlsx-info"></p>
       <div class="table-wrap" id="s-xlsx-preview"></div>
       <div class="actions">
-        <button class="ghost" id="s-all" hidden>全部工作表（ZIP）</button>
-        <button class="primary" id="s-csv">下载 CSV</button>
+        <button class="ghost" id="s-all" hidden>${t('sheets.allSheets')}</button>
+        <button class="primary" id="s-csv">${t('sheets.downloadCsv')}</button>
       </div>
     </div>
 
     <div id="s-csvs" hidden>
-      <div class="split-file"><span id="s-csv-name"></span><button class="ghost s-reset">换文件</button></div>
+      <div class="split-file"><span id="s-csv-name"></span><button class="ghost s-reset">${t('sheets.changeFiles')}</button></div>
       <div class="form-grid">
-        <label class="inline-check"><input type="checkbox" id="s-infer" checked /> 把数字识别成数值（保留 007、身份证号这类文本）</label>
+        <label class="inline-check"><input type="checkbox" id="s-infer" checked /> ${t('sheets.infer')}</label>
       </div>
       <ul class="results" id="s-csv-list"></ul>
       <div class="table-wrap" id="s-csv-preview"></div>
       <div class="actions">
-        <button class="primary" id="s-xlsx-run">生成 Excel</button>
+        <button class="primary" id="s-xlsx-run">${t('sheets.createXlsx')}</button>
       </div>
     </div>`;
 
@@ -79,7 +80,8 @@ export function init(): void {
     const sheet = workbook[Number(sheetSel.value)] ?? workbook[0];
     const rows = sheet?.rows ?? [];
     const cols = rows.reduce((m, r) => Math.max(m, r.length), 0);
-    $('s-xlsx-info').textContent = `${rows.length} 行 × ${cols} 列${rows.length > PREVIEW_ROWS || cols > PREVIEW_COLS ? `，下面只预览前 ${PREVIEW_ROWS} 行、${PREVIEW_COLS} 列` : ''}`;
+    const size = t('sheets.size', { rows: rows.length, cols });
+    $('s-xlsx-info').textContent = rows.length > PREVIEW_ROWS || cols > PREVIEW_COLS ? t('sheets.sizePreview', { size, r: PREVIEW_ROWS, c: PREVIEW_COLS }) : size;
     $('s-xlsx-preview').replaceChildren(previewTable(rows));
   }
 
@@ -95,7 +97,7 @@ export function init(): void {
     const xlsx = files.find((f) => /\.xlsx$/i.test(f.name));
     const csvFiles = files.filter((f) => /\.(csv|tsv|txt)$/i.test(f.name));
     if (files.some((f) => /\.xls$/i.test(f.name)) && !xlsx && !csvFiles.length) {
-      toast('暂不支持旧版 .xls，请先在 Excel 里另存为 .xlsx', true);
+      toast(t('sheets.xlsUnsupported'), true);
       return;
     }
     if (xlsx || csvFiles.length) {
@@ -104,7 +106,7 @@ export function init(): void {
       $('s-csvs').hidden = true;
     }
     if (xlsx) {
-      if (files.length > 1) toast('一次只能转换一个 Excel 文件，已使用第一个', true);
+      if (files.length > 1) toast(t('sheets.oneXlsx'), true);
       const drop = $('s-drop');
       drop.classList.add('busy');
       try {
@@ -124,7 +126,7 @@ export function init(): void {
           return o;
         }),
       );
-      $('s-xlsx-name').textContent = `${xlsx.name} · ${workbook.length} 个工作表 · ${formatSize(xlsx.size)}`;
+      $('s-xlsx-name').textContent = t('sheets.xlsxMeta', { name: xlsx.name, sheets: workbook.length, size: formatSize(xlsx.size) });
       $('s-all').hidden = workbook.length < 2;
       showXlsx();
       $('s-drop').hidden = true;
@@ -136,22 +138,22 @@ export function init(): void {
       const list = $('s-csv-list');
       list.replaceChildren();
       for (const f of csvFiles) {
-        const { text: raw, encoding } = decodeText(new Uint8Array(await f.arrayBuffer()));
+        const { text: raw, encoding } = decodeText(new Uint8Array(await f.arrayBuffer()), locale());
         const text = stripBom(raw);
         const delimiter = /\.tsv$/i.test(f.name) ? '\t' : detectDelimiter(text);
         csvs.push({ name: f.name, text, delimiter });
         const rows = parseCsv(text, delimiter);
         const li = document.createElement('li');
-        li.textContent = `${f.name} · ${rows.length} 行 · ${encoding} · 分隔符：${DELIM_NAMES[delimiter]}`;
+        li.textContent = t('sheets.csvMeta', { name: f.name, rows: rows.length, encoding, delimiter: t(DELIM_NAMES[delimiter]) });
         list.append(li);
       }
-      $('s-csv-name').textContent = `${csvs.length} 个 CSV 文件`;
+      $('s-csv-name').textContent = t('sheets.csvCount', { n: csvs.length });
       $('s-csv-preview').replaceChildren(previewTable(parseCsv(csvs[0].text, csvs[0].delimiter)));
       $('s-drop').hidden = true;
       $('s-csvs').hidden = false;
       return;
     }
-    if (files.length) toast('请选择 .xlsx 或 .csv 文件', true);
+    if (files.length) toast(t('sheets.choose'), true);
   }
 
   wireDrop($('s-drop'), $<HTMLInputElement>('s-input'), (files) => void load(files));
@@ -166,40 +168,40 @@ export function init(): void {
 
   const csvBtn = $<HTMLButtonElement>('s-csv');
   csvBtn.addEventListener('click', () =>
-    withBusy(csvBtn, '正在转换…', async () => {
+    withBusy(csvBtn, t('sheets.converting'), async () => {
       const sheet = workbook[Number(sheetSel.value)];
       if (!sheet) return;
       const bytes = await runInWorker('sheetToCsv', [sheet.rows, csvOpts()]);
       const name = workbook.length > 1 ? `${xlsxBase}_${safeFileName(sheet.name)}.${ext()}` : `${xlsxBase}.${ext()}`;
       saveBlob(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'text/csv;charset=utf-8' }), name);
-      toast(`已生成 ${name}`);
+      toast(t('sheets.done', { name }));
     }),
   );
 
   const allBtn = $<HTMLButtonElement>('s-all');
   allBtn.addEventListener('click', () =>
-    withBusy(allBtn, '正在转换…', async () => {
+    withBusy(allBtn, t('sheets.converting'), async () => {
       const files = [];
       for (const s of workbook) {
         files.push({ name: `${safeFileName(s.name)}.${ext()}`, bytes: await runInWorker('sheetToCsv', [s.rows, csvOpts()]) });
       }
       saveBlob(await zipFiles(files), `${xlsxBase}_CSV.zip`);
-      toast(`已把 ${files.length} 个工作表打包下载`);
+      toast(t('sheets.doneAll', { n: files.length }));
     }),
   );
 
   const xlsxBtn = $<HTMLButtonElement>('s-xlsx-run');
   xlsxBtn.addEventListener('click', () =>
-    withBusy(xlsxBtn, '正在生成…', async () => {
+    withBusy(xlsxBtn, t('sheets.creating'), async () => {
       if (!csvs.length) return;
       const buf = await runInWorker('csvToXlsx', [
         csvs.map((c) => ({ name: c.name, text: c.text, delimiter: c.delimiter })),
         { inferTypes: $<HTMLInputElement>('s-infer').checked },
       ]);
       const base = safeFileName(csvs[0].name.replace(/\.(csv|tsv|txt)$/i, ''));
-      const name = csvs.length === 1 ? `${base}.xlsx` : `${base}_等${csvs.length}个表.xlsx`;
+      const name = csvs.length === 1 ? `${base}.xlsx` : t('sheets.fileNameMany', { base, total: csvs.length, more: csvs.length - 1 });
       saveBlob(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name);
-      toast(`已生成 ${name}`);
+      toast(t('sheets.done', { name }));
     }),
   );
 }

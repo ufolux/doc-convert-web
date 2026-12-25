@@ -13,10 +13,10 @@ function getWorker(): Worker {
     if (!p) return;
     pending.delete(e.data.id);
     if (e.data.ok) p.resolve(e.data.result);
-    else p.reject(e.data.user ? new UserError(e.data.message) : new Error(e.data.message));
+    else p.reject(e.data.key ? new UserError(e.data.key, e.data.params) : new Error(e.data.message));
   };
   worker.onerror = (e) => {
-    const err = new Error(e.message || '后台转换进程出错');
+    const err = e.message ? new Error(e.message) : new UserError('common.workerCrashed');
     pending.forEach((p) => p.reject(err));
     pending.clear();
     worker?.terminate();

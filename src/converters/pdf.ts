@@ -3,15 +3,15 @@ import { UserError } from './errors';
 
 export class PdfError extends UserError {}
 
-async function load(bytes: ArrayBuffer | Uint8Array, name = '文件'): Promise<PDFDocument> {
+async function load(bytes: ArrayBuffer | Uint8Array, name = ''): Promise<PDFDocument> {
   try {
     return await PDFDocument.load(bytes, { updateMetadata: false });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     if (/encrypt/i.test(msg)) {
-      throw new PdfError(`“${name}”设置了密码或加密，暂时无法处理`);
+      throw new PdfError('err.pdfLocked', { name });
     }
-    throw new PdfError(`“${name}”不是有效的 PDF 文件，或文件已损坏`);
+    throw new PdfError('err.pdfInvalid', { name });
   }
 }
 
@@ -26,7 +26,7 @@ export interface MergeInput {
 
 /** 按给定顺序把多个 PDF 合并成一个。 */
 export async function mergePdfs(inputs: MergeInput[]): Promise<Uint8Array> {
-  if (inputs.length === 0) throw new PdfError('请至少添加一个 PDF');
+  if (inputs.length === 0) throw new PdfError('err.noPdfs');
   const out = await PDFDocument.create();
   for (const input of inputs) {
     const src = await load(input.bytes, input.name);
@@ -50,7 +50,7 @@ export async function splitPdf(
   for (const group of groups) {
     if (group.length === 0) continue;
     for (const i of group) {
-      if (i < 0 || i >= count) throw new PdfError(`页码 ${i + 1} 超出范围（共 ${count} 页）`);
+      if (i < 0 || i >= count) throw new PdfError('err.pageOutOfRange', { page: i + 1, count });
     }
     const out = await PDFDocument.create();
     const pages = await out.copyPages(src, group);

@@ -3,6 +3,7 @@ import { openDoc, renderThumb, closeDoc, type PdfjsDoc } from '../lib/render';
 import { saveBlob, toBlob, zipFiles, baseName, formatSize } from '../lib/download';
 import { $, toast, errMsg, isPdf, wireDrop, withBusy } from '../ui';
 import { runInWorker } from '../workers/client';
+import { t } from '../i18n';
 
 export function init(): void {
 
@@ -55,12 +56,12 @@ export function init(): void {
     try {
       const groups = currentGroups();
       groups.forEach((g, gi) => g.forEach((p) => pageGroup.has(p) || pageGroup.set(p, gi + 1)));
-      const shown = groups.slice(0, 6).map((g) => `第 ${describePages(g)} 页`).join('；');
-      preview.textContent = `将生成 ${groups.length} 个文件：${shown}${groups.length > 6 ? ' …' : ''}`;
+      const shown = groups.slice(0, 6).map((g) => t('split.previewPart', { pages: describePages(g) })).join(t('split.previewSep'));
+      preview.textContent = t('split.preview', { n: groups.length, list: shown + (groups.length > 6 ? ' …' : '') });
       preview.classList.remove('bad');
       splitRun.disabled = false;
     } catch (e) {
-      preview.textContent = rangesInput.value.trim() || mode() !== 'ranges' ? errMsg(e) : '输入页码范围，或点击下面的缩略图选页';
+      preview.textContent = rangesInput.value.trim() || mode() !== 'ranges' ? errMsg(e) : t('split.pickHint');
       preview.classList.toggle('bad', !!rangesInput.value.trim() || mode() !== 'ranges');
       splitRun.disabled = true;
     }
@@ -68,7 +69,7 @@ export function init(): void {
       const p = Number(el.dataset.page);
       const g = pageGroup.get(p);
       el.classList.toggle('sel', g !== undefined);
-      el.querySelector('.group')!.textContent = g !== undefined ? `→ 文件 ${g}` : '';
+      el.querySelector('.group')!.textContent = g !== undefined ? t('split.toFile', { n: g }) : '';
     });
   }
 
@@ -102,7 +103,7 @@ export function init(): void {
   async function loadSplit(files: File[]): Promise<void> {
     const file = files.find(isPdf);
     if (!file) {
-      if (files.length) toast('请选择 PDF 文件', true);
+      if (files.length) toast(t('common.choosePdf'), true);
       return;
     }
     try {
@@ -112,10 +113,10 @@ export function init(): void {
       split = { file, bytes, doc, pageCount: doc.numPages };
     } catch (e) {
       const name = e instanceof Error ? e.name : '';
-      toast(name === 'PasswordException' ? `“${file.name}”设置了密码，暂时无法处理` : `无法读取“${file.name}”`, true);
+      toast(t(name === 'PasswordException' ? 'common.pdfLocked' : 'common.pdfUnreadable', { name: file.name }), true);
       return;
     }
-    $('split-name').textContent = `${split.file.name} · ${split.pageCount} 页 · ${formatSize(split.file.size)}`;
+    $('split-name').textContent = t('common.fileMeta', { name: split.file.name, pages: t('common.pages', { n: split.pageCount }), size: formatSize(split.file.size) });
     splitDrop.hidden = true;
     splitBody.hidden = false;
     clearResults();
@@ -141,7 +142,8 @@ export function init(): void {
         el.type = 'button';
         el.className = 'page';
         el.dataset.page = String(p);
-        el.innerHTML = `<div class="thumb">…</div><div>第 ${p + 1} 页</div><div class="group"></div>`;
+        el.innerHTML = `<div class="thumb">…</div><div></div><div class="group"></div>`;
+        el.children[1].textContent = t('common.pageN', { n: p + 1 });
         el.addEventListener('click', () => togglePage(p));
         thumbObserver!.observe(el);
         return el;
@@ -174,24 +176,25 @@ export function init(): void {
   chunkInput.addEventListener('input', updatePreview);
 
   splitRun.addEventListener('click', () =>
-    withBusy(splitRun, '正在拆分…', async () => {
+    withBusy(splitRun, t('split.busy'), async () => {
       if (!split) return;
       const groups = currentGroups();
       const outs = await runInWorker('split', [split.bytes, groups, split.file.name]);
       const base = baseName(split.file.name);
       const files = outs.map((bytes, i) => ({
-        name: `${base}_${String(i + 1).padStart(String(outs.length).length, '0')}_第${describePages(groups[i])}页.pdf`,
+        name: t('split.fileName', { base, idx: String(i + 1).padStart(String(outs.length).length, '0'), pages: describePages(groups[i]) }),
         bytes,
       }));
       clearResults();
       if (files.length === 1) {
         saveBlob(toBlob(files[0].bytes), files[0].name);
-        toast(`已生成 ${files[0].name}`);
+        toast(t('split.doneOne', { name: files[0].name }));
         return;
       }
       const zip = await zipFiles(files);
-      saveBlob(zip, `${base}_拆分.zip`);
-      toast(`已拆成 ${files.length} 个文件，打包为 ${base}_拆分.zip`);
+      const zipName = t('split.zipName', { base });
+      saveBlob(zip, zipName);
+      toast(t('split.doneMany', { n: files.length, name: zipName }));
       // 同时给出单个文件的下载链接
       for (const f of files) {
         const li = document.createElement('li');

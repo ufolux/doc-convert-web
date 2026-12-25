@@ -57,6 +57,8 @@ function setFiles(input: HTMLInputElement, files: File[]) {
 beforeAll(async () => {
   const html = readFileSync(resolve(__dirname, '../index.html'), 'utf8');
   document.body.innerHTML = html.slice(html.indexOf('<body>') + 6, html.indexOf('</body>')).replace(/<script[^>]*><\/script>/g, '');
+  // 这里的断言用简体中文文案；其他语言的文案另有测试检查
+  localStorage.setItem('doc-lang', 'zh-CN');
   const { ready } = await import('../src/main');
   for (const t of ['merge', 'split', 'organize', 'pdf2img', 'img2pdf', 'word', 'sheets']) await ready(t);
 });

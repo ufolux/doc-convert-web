@@ -1,4 +1,5 @@
-import { $, toast, isPdf, wireDrop, withBusy } from '../ui';
+import { $, toast, isPdf, wireDrop, withBusy, errMsg } from '../ui';
+import { t } from '../i18n';
 import { openDoc, closeDoc, type PdfjsDoc } from '../lib/render';
 import { parseRanges } from '../converters/ranges';
 import { saveBlob, zipFiles, baseName, formatSize } from '../lib/download';
@@ -9,39 +10,39 @@ const MAX_CANVAS_PIXELS = 16_000_000;
 export function init(): void {
   const panel = $('panel-pdf2img');
   panel.innerHTML = `
-    <h1 class="tool-title">PDF 转图片</h1>
+    <h1 class="tool-title">${t('pdf2img.title')}</h1>
     <label class="drop" id="p2i-drop">
       <input type="file" id="p2i-input" accept="application/pdf,.pdf" hidden />
-      <strong>拖入一个 PDF，或点击选择</strong>
-      <span>每页导出为一张 PNG 或 JPG</span>
+      <strong>${t('split.drop')}</strong>
+      <span>${t('pdf2img.dropHint')}</span>
     </label>
     <div id="p2i-body" hidden>
-      <div class="split-file"><span id="p2i-name"></span><button class="ghost" id="p2i-reset">换一个文件</button></div>
+      <div class="split-file"><span id="p2i-name"></span><button class="ghost" id="p2i-reset">${t('common.changeFile')}</button></div>
       <div class="form-grid">
-        <label>格式
+        <label>${t('pdf2img.format')}
           <select id="p2i-format">
-            <option value="image/png">PNG（无损）</option>
-            <option value="image/jpeg">JPG（体积小）</option>
+            <option value="image/png">${t('pdf2img.png')}</option>
+            <option value="image/jpeg">${t('pdf2img.jpg')}</option>
           </select>
         </label>
-        <label>清晰度
+        <label>${t('pdf2img.dpi')}
           <select id="p2i-dpi">
-            <option value="72">72 DPI（屏幕预览）</option>
-            <option value="150" selected>150 DPI（常用）</option>
-            <option value="300">300 DPI（打印）</option>
+            <option value="72">${t('pdf2img.dpi72')}</option>
+            <option value="150" selected>${t('pdf2img.dpi150')}</option>
+            <option value="300">${t('pdf2img.dpi300')}</option>
           </select>
         </label>
-        <label id="p2i-quality-wrap" hidden>JPG 质量
+        <label id="p2i-quality-wrap" hidden>${t('pdf2img.quality')}
           <input type="range" id="p2i-quality" min="50" max="100" value="90" />
           <output id="p2i-quality-out">90</output>
         </label>
-        <label>页码范围
-          <input type="text" id="p2i-ranges" placeholder="留空表示全部，例如 1-3, 5" autocomplete="off" />
+        <label>${t('pdf2img.pages')}
+          <input type="text" id="p2i-ranges" placeholder="${t('pdf2img.pagesPlaceholder')}" autocomplete="off" />
         </label>
       </div>
       <p id="p2i-preview" class="preview"></p>
       <div class="actions">
-        <button class="primary" id="p2i-run">导出图片</button>
+        <button class="primary" id="p2i-run">${t('pdf2img.run')}</button>
       </div>
       <div class="progress" id="p2i-progress" hidden><div></div></div>
     </div>`;
@@ -67,11 +68,11 @@ export function init(): void {
     $('p2i-quality-out').textContent = quality.value;
     try {
       const n = pages().length;
-      preview.textContent = `将导出 ${n} 张图片${n > 1 ? '，打包成 ZIP 下载' : ''}`;
+      preview.textContent = t('pdf2img.preview', { n });
       preview.classList.remove('bad');
       run.disabled = n === 0;
     } catch (e) {
-      preview.textContent = e instanceof Error ? e.message : String(e);
+      preview.textContent = errMsg(e);
       preview.classList.add('bad');
       run.disabled = true;
     }
@@ -88,7 +89,7 @@ export function init(): void {
   wireDrop($('p2i-drop'), $<HTMLInputElement>('p2i-input'), async (files) => {
     const f = files.find(isPdf);
     if (!f) {
-      if (files.length) toast('请选择 PDF 文件', true);
+      if (files.length) toast(t('common.choosePdf'), true);
       return;
     }
     try {
@@ -97,10 +98,10 @@ export function init(): void {
       doc = d;
       file = f;
     } catch (e) {
-      toast(e instanceof Error && e.name === 'PasswordException' ? `“${f.name}”设置了密码，暂时无法处理` : `无法读取“${f.name}”`, true);
+      toast(t(e instanceof Error && e.name === 'PasswordException' ? 'common.pdfLocked' : 'common.pdfUnreadable', { name: f.name }), true);
       return;
     }
-    $('p2i-name').textContent = `${f.name} · ${doc.numPages} 页 · ${formatSize(f.size)}`;
+    $('p2i-name').textContent = t('common.fileMeta', { name: f.name, pages: t('common.pages', { n: doc.numPages }), size: formatSize(f.size) });
     $('p2i-drop').hidden = true;
     $('p2i-body').hidden = false;
     ranges.value = '';
@@ -111,7 +112,7 @@ export function init(): void {
   ranges.addEventListener('input', update);
 
   run.addEventListener('click', () =>
-    withBusy(run, '正在导出…', async () => {
+    withBusy(run, t('pdf2img.busy'), async () => {
       if (!doc || !file) return;
       const list = pages();
       const type = format.value;
@@ -141,19 +142,19 @@ export function init(): void {
         await page.render({ canvas, canvasContext: ctx, viewport: vp }).promise;
         page.cleanup();
         const blob = await new Promise<Blob>((res, rej) =>
-          canvas.toBlob((b) => (b ? res(b) : rej(new Error('图片编码失败'))), type, Number(quality.value) / 100),
+          canvas.toBlob((b) => (b ? res(b) : rej(new Error(t('pdf2img.encodeFailed')))), type, Number(quality.value) / 100),
         );
-        out.push({ name: `${base}_第${String(p + 1).padStart(width, '0')}页.${ext}`, bytes: new Uint8Array(await blob.arrayBuffer()) });
+        out.push({ name: t('pdf2img.fileName', { base, n: String(p + 1).padStart(width, '0'), ext }), bytes: new Uint8Array(await blob.arrayBuffer()) });
         canvas.width = canvas.height = 0;
       }
       bar.style.width = '100%';
       if (out.length === 1) {
         saveBlob(new Blob([out[0].bytes as Uint8Array<ArrayBuffer>], { type }), out[0].name);
       } else {
-        saveBlob(await zipFiles(out), `${base}_图片.zip`);
+        saveBlob(await zipFiles(out), t('pdf2img.zipName', { base }));
       }
       setTimeout(() => (progress.hidden = true), 800);
-      toast(`已导出 ${out.length} 张图片${shrunk ? '（部分页面太大，已自动降低分辨率）' : ''}`);
+      toast(t('pdf2img.done', { n: out.length }) + (shrunk ? t('pdf2img.shrunk') : ''));
     }),
   );
 }

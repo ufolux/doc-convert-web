@@ -1,4 +1,5 @@
-import { $, toast, isPdf, wireDrop, withBusy, moveById, makeSortable, iconButton } from '../ui';
+import { $, toast, isPdf, wireDrop, withBusy, moveById, makeSortable, iconButton, moveButtons } from '../ui';
+import { t } from '../i18n';
 import { openDoc, closeDoc, renderThumb, type PdfjsDoc } from '../lib/render';
 import { saveBlob, toBlob, baseName, formatSize } from '../lib/download';
 import { normalizeAngle } from '../converters/angle';
@@ -15,24 +16,24 @@ interface PageItem {
 export function init(): void {
   const panel = $('panel-organize');
   panel.innerHTML = `
-    <h1 class="tool-title">整理 PDF 页面</h1>
+    <h1 class="tool-title">${t('organize.title')}</h1>
     <label class="drop" id="org-drop">
       <input type="file" id="org-input" accept="application/pdf,.pdf" hidden />
-      <strong>拖入一个 PDF，或点击选择</strong>
-      <span>旋转、删除、拖动调整页面顺序</span>
+      <strong>${t('split.drop')}</strong>
+      <span>${t('organize.dropHint')}</span>
     </label>
     <div id="org-body" hidden>
-      <div class="split-file"><span id="org-name"></span><button class="ghost" id="org-reset">换一个文件</button></div>
+      <div class="split-file"><span id="org-name"></span><button class="ghost" id="org-reset">${t('common.changeFile')}</button></div>
       <div class="toolbar">
-        <button class="ghost" id="org-rot-left">全部向左转</button>
-        <button class="ghost" id="org-rot-right">全部向右转</button>
-        <button class="ghost" id="org-reverse">倒序</button>
-        <button class="ghost" id="org-restore">恢复原样</button>
+        <button class="ghost" id="org-rot-left">${t('organize.rotateAllLeft')}</button>
+        <button class="ghost" id="org-rot-right">${t('organize.rotateAllRight')}</button>
+        <button class="ghost" id="org-reverse">${t('organize.reverse')}</button>
+        <button class="ghost" id="org-restore">${t('organize.restore')}</button>
       </div>
       <ol class="file-list pages-list" id="org-list"></ol>
       <div class="actions">
         <span id="org-summary" class="muted"></span>
-        <button class="primary" id="org-run">保存并下载</button>
+        <button class="primary" id="org-run">${t('organize.run')}</button>
       </div>
     </div>`;
 
@@ -69,7 +70,7 @@ export function init(): void {
         } else thumb.textContent = '…';
         const meta = document.createElement('div');
         meta.className = 'meta';
-        meta.textContent = `原第 ${item.index + 1} 页${item.rotate ? ` · 旋转 ${item.rotate}°` : ''}`;
+        meta.textContent = item.rotate ? t('organize.origPageRotated', { n: item.index + 1, deg: item.rotate }) : t('organize.origPage', { n: item.index + 1 });
         const tools = document.createElement('div');
         tools.className = 'card-tools';
         const rot = (d: number) => () => {
@@ -77,14 +78,19 @@ export function init(): void {
           render();
         };
         tools.append(
-          iconButton('↺', '向左转 90°', rot(-90)),
-          iconButton('↻', '向右转 90°', rot(90)),
-          iconButton('←', '前移', () => move(item.id, idx - 1), idx === 0),
-          iconButton('→', '后移', () => move(item.id, idx + 2), idx === items.length - 1),
-          iconButton('✕', '删除这一页', () => {
-            items = items.filter((i) => i.id !== item.id);
-            render();
-          }, false, 'remove'),
+          iconButton('↺', t('organize.rotateLeft'), rot(-90)),
+          iconButton('↻', t('organize.rotateRight'), rot(90)),
+          ...moveButtons(
+            () => move(item.id, idx - 1),
+            () => move(item.id, idx + 2),
+            () => {
+              items = items.filter((i) => i.id !== item.id);
+              render();
+            },
+            idx === 0,
+            idx === items.length - 1,
+            'organize.deletePage',
+          ),
         );
         li.append(order, thumb, meta, tools);
         makeSortable(li, item.id, idx, list, drag, move);
@@ -92,7 +98,9 @@ export function init(): void {
       }),
     );
     const removed = original.length - items.length;
-    $('org-summary').textContent = `保留 ${items.length} 页${removed ? `，删除 ${removed} 页` : ''}`;
+    $('org-summary').textContent = removed
+      ? t('organize.summaryRemoved', { kept: t('common.pages', { n: items.length }), removed: t('common.pages', { n: removed }) })
+      : t('organize.summary', { kept: t('common.pages', { n: items.length }) });
     run.disabled = items.length === 0;
   }
 
@@ -110,7 +118,7 @@ export function init(): void {
   wireDrop($('org-drop'), $<HTMLInputElement>('org-input'), async (files) => {
     const f = files.find(isPdf);
     if (!f) {
-      if (files.length) toast('请选择 PDF 文件', true);
+      if (files.length) toast(t('common.choosePdf'), true);
       return;
     }
     let d: PdfjsDoc;
@@ -118,7 +126,7 @@ export function init(): void {
     try {
       d = await openDoc(buf);
     } catch (e) {
-      toast(e instanceof Error && e.name === 'PasswordException' ? `“${f.name}”设置了密码，暂时无法处理` : `无法读取“${f.name}”`, true);
+      toast(t(e instanceof Error && e.name === 'PasswordException' ? 'common.pdfLocked' : 'common.pdfUnreadable', { name: f.name }), true);
       return;
     }
     await reset();
@@ -127,7 +135,7 @@ export function init(): void {
     bytes = buf;
     original = Array.from({ length: d.numPages }, (_, i) => ({ id: i + 1, index: i, rotate: 0 }));
     items = original.map((o) => ({ ...o }));
-    $('org-name').textContent = `${f.name} · ${d.numPages} 页 · ${formatSize(f.size)}`;
+    $('org-name').textContent = t('common.fileMeta', { name: f.name, pages: t('common.pages', { n: d.numPages }), size: formatSize(f.size) });
     $('org-drop').hidden = true;
     $('org-body').hidden = false;
     render();
@@ -164,12 +172,12 @@ export function init(): void {
   });
 
   run.addEventListener('click', () =>
-    withBusy(run, '正在保存…', async () => {
+    withBusy(run, t('organize.busy'), async () => {
       if (!bytes || !file) return;
       const out = await runInWorker('organize', [bytes, items.map((i) => ({ index: i.index, rotate: i.rotate })), file.name]);
-      const name = `${baseName(file.name)}_整理.pdf`;
+      const name = t('organize.fileName', { base: baseName(file.name) });
       saveBlob(toBlob(out), name);
-      toast(`已保存 ${items.length} 页，生成 ${name}`);
+      toast(t('organize.done', { pages: t('common.pages', { n: items.length }), name }));
     }),
   );
 }

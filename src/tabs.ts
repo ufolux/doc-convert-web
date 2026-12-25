@@ -20,7 +20,10 @@ export function initTabs(onShow: (tool: string) => void): void {
   tabs.forEach((t, i) => {
     t.addEventListener('click', () => show(t.dataset.tool!, true));
     t.addEventListener('keydown', (e) => {
-      const d = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      // 从右往左的语言里，左箭头是“下一个”
+      const fwd = document.documentElement.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      const back = fwd === 'ArrowLeft' ? 'ArrowRight' : 'ArrowLeft';
+      const d = e.key === fwd || e.key === 'ArrowDown' ? 1 : e.key === back || e.key === 'ArrowUp' ? -1 : 0;
       if (!d) return;
       e.preventDefault();
       const next = tabs[(i + d + tabs.length) % tabs.length];

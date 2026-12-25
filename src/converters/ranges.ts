@@ -11,12 +11,12 @@ import { UserError } from './errors';
 export class RangeError extends UserError {}
 
 export function parseRanges(input: string, pageCount: number): number[][] {
-  if (pageCount < 1) throw new RangeError('文档没有页面');
+  if (pageCount < 1) throw new RangeError('err.noPages');
   const tokens = input
     .split(/[,，、;；\s]+/)
     .map((t) => t.trim())
     .filter(Boolean);
-  if (tokens.length === 0) throw new RangeError('请输入页码范围，例如 1-3, 5, 8-');
+  if (tokens.length === 0) throw new RangeError('err.rangesEmpty');
 
   const groups: number[][] = [];
   for (const raw of tokens) {
@@ -25,17 +25,17 @@ export function parseRanges(input: string, pageCount: number): number[][] {
     let start: number;
     let end: number;
     if (m) {
-      if (m[1] === '' && m[2] === '') throw new RangeError(`无法识别的范围：“${raw}”`);
+      if (m[1] === '' && m[2] === '') throw new RangeError('err.rangeInvalid', { range: raw });
       start = m[1] === '' ? 1 : Number(m[1]);
       end = m[2] === '' ? pageCount : Number(m[2]);
     } else if (/^\d+$/.test(t)) {
       start = end = Number(t);
     } else {
-      throw new RangeError(`无法识别的范围：“${raw}”`);
+      throw new RangeError('err.rangeInvalid', { range: raw });
     }
     for (const n of [start, end]) {
       if (n < 1 || n > pageCount) {
-        throw new RangeError(`页码 ${n} 超出范围（文档共 ${pageCount} 页）`);
+        throw new RangeError('err.pageOutOfRange', { page: n, count: pageCount });
       }
     }
     const step = start <= end ? 1 : -1;
@@ -48,7 +48,7 @@ export function parseRanges(input: string, pageCount: number): number[][] {
 
 /** 每 n 页一组。 */
 export function chunkPages(pageCount: number, n: number): number[][] {
-  if (!Number.isInteger(n) || n < 1) throw new RangeError('每份页数必须是正整数');
+  if (!Number.isInteger(n) || n < 1) throw new RangeError('err.chunkInvalid');
   const groups: number[][] = [];
   for (let i = 0; i < pageCount; i += n) {
     groups.push(Array.from({ length: Math.min(n, pageCount - i) }, (_, k) => i + k));

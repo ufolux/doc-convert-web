@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, it, expect } from 'vitest';
 import { PDFDocument } from 'pdf-lib';
 import { organizePdf, normalizeAngle } from '../src/converters/organize';
@@ -28,7 +29,7 @@ describe('organizePdf', () => {
     expect(await info(out)).toEqual([[100, 90]]);
   });
   it('一页都不保留时报错', async () => {
-    await expect(organizePdf(await makePdf('E', 1), [])).rejects.toThrow(/至少/);
+    await expect(organizePdf(await makePdf('E', 1), [])).rejects.toThrow(/err.keepOnePage/);
   });
   it('normalizeAngle', () => {
     expect([0, 90, -90, 360, 450, -180].map(normalizeAngle)).toEqual([0, 90, 270, 0, 90, 180]);
@@ -128,6 +129,23 @@ describe('CSV', () => {
     expect(decodeText(gbk)).toEqual({ text: '你好', encoding: 'GBK' });
     expect(decodeText(new TextEncoder().encode('你好')).encoding).toBe('UTF-8');
   });
+  it('decodeText 认得各地常用的旧编码和 UTF-16（样本用 Python 按各编码写出）', () => {
+    const dir = 'tests/fixtures/encodings';
+    const expected: Record<string, string> = JSON.parse(readFileSync(`${dir}/expected.json`, 'utf8'));
+    const want: Record<string, string> = {
+      zh: 'GBK', zhTW: 'Big5', ja: 'Shift_JIS', ko: 'EUC-KR', ru: 'Windows-1251', ruKoi: 'KOI8-R', fr: 'Windows-1252',
+      de: 'Windows-1252', pl: 'Windows-1250', el: 'Windows-1253', tr: 'Windows-1254', he: 'Windows-1255',
+      ar: 'Windows-1256', th: 'Windows-874', utf16le: 'UTF-16LE', utf16be: 'UTF-16BE',
+    };
+    for (const [k, enc] of Object.entries(want)) {
+      const r = decodeText(new Uint8Array(readFileSync(`${dir}/${k}.csv`)));
+      expect([k, r.encoding, r.text]).toEqual([k, enc, expected[k]]);
+    }
+  });
+  it('decodeText 认 BOM', () => {
+    expect(decodeText(new Uint8Array([0xef, 0xbb, 0xbf, 0x61]))).toEqual({ text: 'a', encoding: 'UTF-8' });
+    expect(decodeText(new Uint8Array([0xff, 0xfe, 0x61, 0]))).toEqual({ text: 'a', encoding: 'UTF-16LE' });
+  });
 });
 
 describe('Excel', () => {
@@ -155,7 +173,7 @@ describe('Excel', () => {
     expect(wb[0].rows).toEqual([['n'], ['12']]);
   });
   it('无效文件给出可读错误', async () => {
-    await expect(readWorkbook(new TextEncoder().encode('nope').buffer)).rejects.toThrow(/xlsx/);
+    await expect(readWorkbook(new TextEncoder().encode('nope').buffer)).rejects.toThrow(/err.xlsxUnreadable/);
   });
   it('safeSheetName 去掉非法字符并截断', () => {
     const used = new Set<string>();
@@ -174,6 +192,6 @@ describe('Word', () => {
     expect(r.text).toContain('普通段落，加粗文字');
   });
   it('不是 docx 时给出可读错误', async () => {
-    await expect(docxToHtml(new TextEncoder().encode('nope').buffer)).rejects.toThrow(/docx/);
+    await expect(docxToHtml(new TextEncoder().encode('nope').buffer)).rejects.toThrow(/err.docxUnreadable/);
   });
 });

@@ -2,25 +2,27 @@ import { $, toast, wireDrop, errMsg } from '../ui';
 import { saveBlob, formatSize } from '../lib/download';
 import { UserError } from '../converters/errors';
 import {
-  loadManifest, supportsEngine, ensureIsolation, cachedFiles, downloadFiles, clearEngineCache,
-  CORE_FILES, FONT_FILE, type Manifest,
+  loadManifest, supportsEngine, ensureIsolation, cachedFiles, downloadFiles, clearEngineCache, fontFiles,
+  CORE_FILES, type Manifest,
 } from '../engines/EngineManager';
-import { getConverter, convertToPdf, hasCjk, OFFICE_EXT } from '../engines/office';
+import { getConverter, convertToPdf, OFFICE_EXT } from '../engines/office';
+import { loadCoverage, pickFonts, readDocText, type Coverage } from '../engines/fonts';
+import { t, num, locale, type MessageKey } from '../i18n';
 
-const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
+const mb = (n: number) => `${num(n / 1024 / 1024, 1)} MB`;
 
 export function init(): void {
   const panel = $('panel-office');
   panel.innerHTML = `
-    <h1 class="tool-title">Office 转 PDF</h1>
+    <h1 class="tool-title">${t('office.title')}</h1>
     <div class="notice" id="o-notice">
-      <strong>使用 LibreOffice 引擎在浏览器里转换，文件不会上传。</strong>
-      <span id="o-engine">正在检查转换引擎…</span>
+      <strong>${t('office.notice')}</strong>
+      <span id="o-engine">${t('office.checking')}</span>
     </div>
     <label class="drop" id="o-drop">
       <input type="file" id="o-input" accept=".docx,.doc,.xlsx,.xls,.pptx,.ppt,.odt,.ods,.odp,.rtf" multiple hidden />
-      <strong>拖入 Word、Excel 或 PowerPoint 文件，或点击选择</strong>
-      <span>支持 .docx .doc .xlsx .xls .pptx .ppt .odt .ods .odp .rtf，可以一次选多个</span>
+      <strong>${t('office.drop')}</strong>
+      <span>${t('office.dropHint')}</span>
     </label>
     <div class="progress-box" id="o-progress" hidden>
       <div class="progress"><div></div></div>
@@ -28,7 +30,7 @@ export function init(): void {
     </div>
     <ul class="results" id="o-results"></ul>
     <div class="actions left">
-      <button class="ghost" id="o-clear" hidden>删除本地缓存的引擎</button>
+      <button class="ghost" id="o-clear" hidden>${t('office.clearCache')}</button>
     </div>`;
 
   const engineText = $('o-engine');
@@ -38,7 +40,21 @@ export function init(): void {
   const results = $<HTMLUListElement>('o-results');
   const clearBtn = $<HTMLButtonElement>('o-clear');
   let manifest: Manifest | null = null;
+  let coverage: Coverage | null = null;
   let busy = false;
+
+  /** 字体文件名换成文字的名字，例如“泰文和日文”。 */
+  const scriptNames = (files: string[]) => {
+    const names = files
+      .map((f) => coverage?.fonts.find((x) => x.file === f)?.lang)
+      .filter((l): l is string => !!l)
+      .map((l) => t(`script.${l}` as MessageKey));
+    try {
+      return new Intl.ListFormat(locale(), { type: 'conjunction' }).format(names);
+    } catch {
+      return names.join(t('script.listSep'));
+    }
+  };
 
   function setProgress(fraction: number | null, text: string): void {
     progress.hidden = false;
@@ -50,12 +66,16 @@ export function init(): void {
   async function refreshStatus(): Promise<void> {
     const unsupported = supportsEngine();
     if (unsupported) {
-      engineText.textContent = unsupported;
+      engineText.textContent = t(unsupported);
       $('o-drop').classList.add('busy');
       return;
     }
     try {
       manifest ??= await loadManifest();
+      coverage ??= await loadCoverage(manifest).catch((e) => {
+        console.warn(e);
+        return null;
+      });
     } catch (e) {
       engineText.textContent = errMsg(e);
       return;
@@ -63,21 +83,29 @@ export function init(): void {
     const have = await cachedFiles(manifest);
     const coreGz = CORE_FILES.reduce((s, n) => s + manifest!.files[n].gz, 0);
     const coreRaw = CORE_FILES.reduce((s, n) => s + manifest!.files[n].raw, 0);
-    const font = manifest.files[FONT_FILE];
+    const fontSizes = fontFiles(manifest).map((n) => manifest!.files[n].gz);
     const coreReady = CORE_FILES.every((n) => have.has(n));
     if (coreReady) {
-      const size = [...have].reduce((s, n) => s + manifest!.files[n].gz, 0);
-      engineText.textContent = `转换引擎已缓存在本机（${mb(size)}${have.has(FONT_FILE) ? '，含中文字体' : ''}），不用再下载。`;
+      const size = mb([...have].reduce((s, n) => s + manifest!.files[n].gz, 0));
+      const fonts = fontFiles(manifest).filter((n) => have.has(n));
+      engineText.textContent = fonts.length && coverage
+        ? t('office.cachedFonts', { scripts: scriptNames(fonts), size })
+        : t('office.cached', { size });
       clearBtn.hidden = false;
     } else {
-      engineText.textContent = `第一次使用需要下载转换引擎 ${mb(coreGz)}（解压后 ${mb(coreRaw)}），文档里有中文时再加 ${mb(font.gz)} 字体。只下载一次，之后从本机缓存读取。`;
+      engineText.textContent = t('office.firstUse', {
+        size: mb(coreGz),
+        raw: mb(coreRaw),
+        fontMin: fontSizes.length ? kb(Math.min(...fontSizes)) : '',
+        fontMax: fontSizes.length ? mb(Math.max(...fontSizes)) : '',
+      });
       clearBtn.hidden = true;
     }
   }
 
   async function convertFiles(files: File[]): Promise<void> {
     const docs = files.filter((f) => OFFICE_EXT.test(f.name));
-    if (docs.length < files.length) toast('已忽略不支持的文件', true);
+    if (docs.length < files.length) toast(t('office.skipped'), true);
     if (!docs.length || busy) return;
     busy = true;
     $('o-drop').classList.add('busy');
@@ -85,36 +113,45 @@ export function init(): void {
       const unsupported = supportsEngine();
       if (unsupported) throw new UserError(unsupported);
       if (!(await ensureIsolation())) {
-        setProgress(null, '正在启用转换环境，页面会自动刷新一次，刷新后请重新选择文件…');
+        setProgress(null, t('office.isolatingPick'));
         return;
       }
       manifest ??= await loadManifest();
       const m = manifest;
       const inputs = await Promise.all(docs.map(async (f) => ({ file: f, bytes: await f.arrayBuffer() })));
-      const needCjk = (await Promise.all(inputs.map((i) => hasCjk(i.bytes)))).some(Boolean);
-      const names = needCjk ? [...CORE_FILES, FONT_FILE] : CORE_FILES;
+      const perFile = await neededFonts(m, inputs.map((i) => i.bytes));
+      const fonts = [...new Set(perFile.flat())];
+      const have = await cachedFiles(m);
+      const coreMissing = CORE_FILES.some((n) => !have.has(n));
+      const fontsMissing = fonts.filter((n) => !have.has(n));
       const start = performance.now();
-      await downloadFiles(m, names, (p) => {
+      await downloadFiles(m, [...CORE_FILES, ...fonts], (p) => {
         const secs = (performance.now() - start) / 1000;
-        const speed = secs > 1 ? `，${mb(p.loaded / secs)}/秒` : '';
-        setProgress(p.loaded / p.total, `正在下载转换引擎：${mb(p.loaded)} / ${mb(p.total)}${speed}`);
+        const speed = secs > 1 ? t('office.speed', { rate: mb(p.loaded / secs) }) : '';
+        const sizes = { done: mb(p.loaded), total: mb(p.total), speed };
+        setProgress(
+          p.loaded / p.total,
+          coreMissing || !fontsMissing.length
+            ? t('office.downloading', sizes)
+            : t('office.downloadingFonts', { ...sizes, scripts: scriptNames(fontsMissing) }),
+        );
       });
-      setProgress(null, '正在启动转换引擎，第一次启动可能要几十秒…');
-      await getConverter(m, needCjk, (p) => setProgress(p.percent / 100, `正在启动转换引擎：${p.message}`));
+      setProgress(null, t('office.starting'));
+      await getConverter(m, perFile[0], (p) => setProgress(p.percent / 100, t('office.startingStep', { step: stepName(p.message) })));
       await refreshStatus();
       for (const [k, { file, bytes }] of inputs.entries()) {
-        const label = `正在转换 ${file.name}（${k + 1}/${inputs.length}）`;
+        const label = t('office.converting', { name: file.name, i: k + 1, n: inputs.length });
         setProgress(k / inputs.length, `${label}…`);
         const li = document.createElement('li');
         try {
-          const t = performance.now();
+          const t0 = performance.now();
           const data = await convertToPdf(
             m,
-            needCjk,
+            perFile[k],
             bytes,
             file.name,
-            (p) => setProgress((k + p.percent / 100) / inputs.length, `${label}：${stepName(p.message)}`),
-            () => setProgress(null, `${label}：引擎没有响应，正在重启后重试…`),
+            (p) => setProgress((k + p.percent / 100) / inputs.length, t('office.convertingStep', { label, step: stepName(p.message) })),
+            () => setProgress(null, t('office.retry', { label })),
           );
           const name = file.name.replace(/\.[^.]+$/, '') + '.pdf';
           const blob = new Blob([data as Uint8Array<ArrayBuffer>], { type: 'application/pdf' });
@@ -122,15 +159,15 @@ export function init(): void {
           a.href = URL.createObjectURL(blob);
           a.download = name;
           a.textContent = name;
-          li.append(a, document.createTextNode(` · ${formatSize(blob.size)} · ${((performance.now() - t) / 1000).toFixed(1)} 秒`));
+          li.append(a, document.createTextNode(t('office.resultMeta', { size: formatSize(blob.size), secs: num((performance.now() - t0) / 1000, 1) })));
           if (inputs.length === 1) saveBlob(blob, name);
         } catch (e) {
           li.className = 'err';
-          li.textContent = `${file.name}：转换失败。${e instanceof Error ? e.message : ''}`;
+          li.textContent = t('office.failed', { name: file.name, msg: e instanceof UserError ? t(e.key, e.params) : e instanceof Error ? e.message : '' });
         }
         results.prepend(li);
       }
-      setProgress(1, `完成，共转换 ${inputs.length} 个文件${inputs.length > 1 ? '，点下面的文件名下载' : ''}`);
+      setProgress(1, t('office.done', { n: inputs.length }));
       setTimeout(() => (progress.hidden = true), 4000);
     } catch (e) {
       progress.hidden = true;
@@ -141,17 +178,38 @@ export function init(): void {
     }
   }
 
+  /** 读出每个文档里的文字，挑出各自要的字体。读不出来时不加字体，照常转换。 */
+  async function neededFonts(m: Manifest, all: ArrayBuffer[]): Promise<string[][]> {
+    try {
+      coverage ??= await loadCoverage(m);
+    } catch (e) {
+      console.warn(e);
+      return all.map(() => []);
+    }
+    const cov = coverage;
+    return Promise.all(
+      all.map(async (bytes) => {
+        try {
+          return pickFonts(await readDocText(bytes), cov);
+        } catch (e) {
+          console.warn(e);
+          return [];
+        }
+      }),
+    );
+  }
+
   wireDrop($('o-drop'), $<HTMLInputElement>('o-input'), (files) => void convertFiles(files));
   clearBtn.addEventListener('click', async () => {
     await clearEngineCache();
-    toast('已删除本地缓存的转换引擎，下次使用时会重新下载');
+    toast(t('office.cleared'));
     await refreshStatus();
   });
   void refreshStatus().then(() => {
     // 打开这个标签页时就启用跨源隔离（注册 Service Worker 并刷新一次），
     // 这样用户第一次选的文件不会因为刷新而丢掉
     if (!supportsEngine() && !window.crossOriginIsolated) {
-      engineText.textContent = '正在启用转换环境，页面会自动刷新一次…';
+      engineText.textContent = t('office.isolating');
       ensureIsolation().catch((e) => {
         engineText.textContent = errMsg(e);
       });
@@ -159,13 +217,22 @@ export function init(): void {
   });
 }
 
-/** 引擎的英文进度提示换成中文 */
+const kb = (n: number) => `${num(Math.max(1, Math.round(n / 1024)))} KB`;
+
+/** 引擎的英文进度提示换成界面语言 */
 function stepName(msg: string): string {
-  if (/writing input/i.test(msg)) return '读入文件';
-  if (/loading document/i.test(msg)) return '打开文档';
-  if (/convert/i.test(msg)) return '排版';
-  if (/saving/i.test(msg)) return '生成 PDF';
-  if (/reading output/i.test(msg)) return '读取结果';
-  if (/done|complete/i.test(msg)) return '完成';
-  return '处理中';
+  const key: MessageKey = /writing input/i.test(msg)
+    ? 'office.step.read'
+    : /loading document/i.test(msg)
+      ? 'office.step.open'
+      : /convert/i.test(msg)
+        ? 'office.step.layout'
+        : /saving/i.test(msg)
+          ? 'office.step.pdf'
+          : /reading output/i.test(msg)
+            ? 'office.step.output'
+            : /done|complete|ready/i.test(msg)
+              ? 'office.step.done'
+              : 'office.step.working';
+  return t(key);
 }

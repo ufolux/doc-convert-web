@@ -36,6 +36,6 @@ describe('splitPdf', () => {
   });
   it('页码越界时报错', async () => {
     const src = await makePdf('S', 2);
-    await expect(splitPdf(src, [[5]])).rejects.toThrow(/超出范围/);
+    await expect(splitPdf(src, [[5]])).rejects.toThrow(/err.pageOutOfRange/);
   });
 });
